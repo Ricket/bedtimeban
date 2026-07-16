@@ -26,7 +26,7 @@ class BedtimeStateStoreTest {
         UUID userId = UUID.randomUUID();
         BedtimeState state = new BedtimeState(
             Map.of(userId, new PlayerTimezoneRecord(userId, ZoneId.of("UTC"))),
-            Map.of(userId, new PlayerLocaleRecord(userId, "en_us")),
+            Map.of(userId, new PlayerLocaleRecord(userId, "en_us", "Ricket")),
             Map.of()
         );
         store.save(state);

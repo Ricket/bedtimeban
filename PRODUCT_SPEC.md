@@ -213,31 +213,57 @@ Failure behavior:
 - If the player already has a bedtime/ban record whose ban has already started:
   - `You already have a bedtime set. You can only change it to an earlier future time.`
 
-### `/bedtime cancel`
+### `/bedtime set <player> <time>`
 
 Purpose:
 
-- Cancel the caller’s scheduled bedtime/ban and remove any active bedtime ban for that same player.
+- Schedule or update another player's bedtime from the server console or RCON.
 
 Who can run it:
 
-- Admin/operator only.
+- Only the server console or RCON.
 
 Important behavior:
 
-- This command is not available for ordinary players, even for self-cancellation.
+- The target player must already be known to Bedtime Ban through locally persisted metadata or be online.
+- The player's stored timezone is used when resolving the bedtime.
+- Unlike the player self-service command, this admin command may move the bedtime later as long as the resolved time is still in the future.
 
 Success behavior:
 
-- The server attempts to remove any active bedtime ban for the caller.
-- The server then removes the caller’s scheduled record if one exists.
-- If a scheduled record existed, the server sends:
-  - `Your bedtime ban has been cancelled.`
+- The target player's local bedtime is converted to an absolute scheduled instant using the stored timezone.
+- A new scheduled record is created or the existing one is replaced, even when the updated bedtime is later than the prior bedtime.
 
-Failure / empty-state behavior:
+Failure behavior:
 
-- If no scheduled record exists:
-  - `You do not have a bedtime scheduled.`
+- If the target is unknown to Bedtime Ban and not currently online, the command fails.
+- If the target has not configured a timezone, the command fails.
+- If the resolved scheduled instant is not in the future, the command fails.
+- If the target's bedtime ban is already active, the command fails.
+
+### `/bedtime timezone <player> <tz>`
+
+Purpose:
+
+- Set another player's timezone from the server console or RCON.
+
+Who can run it:
+
+- Only the server console or RCON.
+
+Important behavior:
+
+- The target player must already be known to Bedtime Ban through locally persisted metadata or be online.
+- The command must not perform a remote profile lookup for a brand-new name.
+
+Success behavior:
+
+- The target player's timezone is created or replaced.
+
+Failure behavior:
+
+- If the target is unknown to Bedtime Ban and not currently online, the command fails.
+- If the target already has a scheduled bedtime/ban record, the command fails.
 
 ### `/bedtime cancel <playername-or-uuid>`
 
@@ -247,29 +273,7 @@ Purpose:
 
 Who can run it:
 
-- Admin/operator only.
-
-Identifier resolution behavior:
-
-The argument is resolved in this order:
-
-1. Parse as UUID.
-2. If not a UUID, try to match an online player by name.
-3. If still unresolved, try to match a cached player profile by name.
-
-Success behavior:
-
-- The server attempts to remove any active bedtime ban for the target player.
-- The server removes the target player’s scheduled record if one exists.
-- If a scheduled record existed, the server sends:
-  - `Ban has been cancelled for <input>`
-
-Failure behavior:
-
-- If the target cannot be resolved to a UUID:
-  - `Could not get UUID for username <input>`
-- If the target resolves but has no scheduled record:
-  - `There was not a scheduled ban for <input>`
+- Only the server console or RCON.
 
 ## Scheduling Rules
 

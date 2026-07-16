@@ -48,13 +48,15 @@ public final class BedtimeBanCommon {
     }
 
     public void onPlayerLogin(BedtimeServerAccess access, UUID playerUuid) {
-        access.getPlayerLocale(playerUuid).ifPresent(locale -> {
+        String locale = access.getPlayerLocale(playerUuid).orElse(null);
+        String playerName = access.getPlayerName(playerUuid).orElse(null);
+        if (locale != null || playerName != null) {
             try {
-                messagingService.rememberLocale(playerUuid, locale);
+                messagingService.rememberPlayerMetadata(playerUuid, locale, playerName);
             } catch (IOException e) {
-                throw new IllegalStateException("Failed to store player locale", e);
+                throw new IllegalStateException("Failed to store player metadata", e);
             }
-        });
+        }
         loginReminderService.sendReminderIfNeeded(access, playerUuid);
     }
 }

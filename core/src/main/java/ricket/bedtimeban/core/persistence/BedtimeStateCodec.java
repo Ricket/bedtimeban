@@ -90,6 +90,9 @@ public final class BedtimeStateCodec {
         JsonObject object = new JsonObject();
         object.addProperty("playerUuid", record.playerUuid().toString());
         object.addProperty("locale", record.locale());
+        if (record.lastKnownName() != null) {
+            object.addProperty("lastKnownName", record.lastKnownName());
+        }
         return object;
     }
 
@@ -119,7 +122,8 @@ public final class BedtimeStateCodec {
                 JsonObject object = element.getAsJsonObject();
                 consumer.accept(new PlayerLocaleRecord(
                     UUID.fromString(object.get("playerUuid").getAsString()),
-                    object.get("locale").getAsString()
+                    object.has("locale") && !object.get("locale").isJsonNull() ? object.get("locale").getAsString() : null,
+                    object.has("lastKnownName") && !object.get("lastKnownName").isJsonNull() ? object.get("lastKnownName").getAsString() : null
                 ));
             } catch (RuntimeException ex) {
                 // Ignore invalid persisted entries.

@@ -1,9 +1,13 @@
 package ricket.bedtimeban.common.service;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import ricket.bedtimeban.common.localization.BedtimeTranslator;
+import ricket.bedtimeban.common.persistence.BedtimeStateStore;
 import ricket.bedtimeban.core.service.BedtimeDomainService;
+import ricket.bedtimeban.core.persistence.BedtimeStateCodec;
 
+import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -14,6 +18,9 @@ import java.util.Locale;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class BedtimeMessagingServiceTest {
+    @TempDir
+    Path tempDir;
+
     @Test
     void rendersSetSuccessForToday() {
         TestContext context = messagingServiceAt("2026-06-20T18:00:00Z");
@@ -57,6 +64,22 @@ class BedtimeMessagingServiceTest {
         );
 
         assertEquals(expected, message);
+    }
+
+    @Test
+    void remembersPlayerMetadataWithoutOverwritingMissingFields() throws Exception {
+        BedtimeRepository repository = new BedtimeRepository(new BedtimeStateStore(new BedtimeStateCodec()));
+        repository.attachStore(tempDir.resolve("bedtimeban-state.json"));
+        BedtimeDomainService domainService = new BedtimeDomainService(Clock.systemUTC());
+        BedtimeTranslator translator = new BedtimeTranslator();
+        BedtimeMessagingService messagingService = new BedtimeMessagingService(repository, domainService, translator);
+        java.util.UUID playerUuid = java.util.UUID.randomUUID();
+
+        repository.putLocale(new ricket.bedtimeban.core.model.PlayerLocaleRecord(playerUuid, "en_us", "Ricket"));
+        messagingService.rememberPlayerMetadata(playerUuid, null, null);
+
+        assertEquals("en_us", repository.getLocale(playerUuid).locale());
+        assertEquals("Ricket", repository.getLocale(playerUuid).lastKnownName());
     }
 
     private TestContext messagingServiceAt(String now) {

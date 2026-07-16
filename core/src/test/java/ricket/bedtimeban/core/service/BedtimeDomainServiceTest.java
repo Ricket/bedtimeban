@@ -147,7 +147,7 @@ class BedtimeDomainServiceTest {
             existing
         );
 
-        assertEquals(BedtimeDomainService.ScheduleBedtimeStatus.REJECTED, result.status());
+        assertEquals(BedtimeDomainService.ScheduleBedtimeStatus.REJECTED_LATER_FOR_PLAYER, result.status());
     }
 
     @Test
@@ -193,7 +193,7 @@ class BedtimeDomainServiceTest {
             existing
         );
 
-        assertEquals(BedtimeDomainService.ScheduleBedtimeStatus.REJECTED, result.status());
+        assertEquals(BedtimeDomainService.ScheduleBedtimeStatus.REJECTED_PAST, result.status());
     }
 
     @Test
@@ -216,6 +216,30 @@ class BedtimeDomainServiceTest {
             existing
         );
 
-        assertEquals(BedtimeDomainService.ScheduleBedtimeStatus.REJECTED, result.status());
+        assertEquals(BedtimeDomainService.ScheduleBedtimeStatus.REJECTED_ACTIVE, result.status());
+    }
+
+    @Test
+    void adminUpdateAllowsLaterTime() {
+        Clock clock = Clock.fixed(Instant.parse("2026-06-19T20:00:00Z"), ZoneOffset.UTC);
+        BedtimeDomainService service = new BedtimeDomainService(clock);
+        UUID userId = UUID.randomUUID();
+        ScheduledBanRecord existing = new ScheduledBanRecord(
+            userId,
+            Instant.parse("2026-06-19T21:30:00Z"),
+            Instant.parse("2026-06-20T05:30:00Z"),
+            "Bedtime",
+            0
+        );
+
+        BedtimeDomainService.ScheduleBedtimeResult result = service.scheduleOrAdminUpdateBan(
+            userId,
+            ZoneOffset.UTC,
+            LocalTime.of(23, 30),
+            existing
+        );
+
+        assertEquals(BedtimeDomainService.ScheduleBedtimeStatus.UPDATED_BY_ADMIN, result.status());
+        assertEquals(Instant.parse("2026-06-19T23:30:00Z"), result.record().start());
     }
 }
