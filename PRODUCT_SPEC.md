@@ -333,6 +333,38 @@ Warning behavior details:
 - If the player is offline when a warning threshold passes, no message is delivered, but the warning still counts as consumed.
 - Missed warnings are not replayed when the player logs in later.
 
+### Warning Sounds
+
+When an online player receives a 15-, 5-, or 1-minute warning message, the server also sends that player a vanilla sound event. This uses Minecraft's normal sound packet and does not require a client-side mod or resource pack. The sound is played in the `MASTER` sound category.
+
+Each warning has independently configurable sound, volume, and pitch values in the per-world server config at `serverconfig/bedtimeban-server.toml`:
+
+```toml
+[warningSounds.fifteenMinutes]
+sound = "minecraft:block.note_block.chime"
+volume = 0.7
+pitch = 1.189207
+
+[warningSounds.fiveMinutes]
+sound = "minecraft:block.note_block.chime"
+volume = 0.7
+pitch = 1.189207
+
+[warningSounds.oneMinute]
+sound = "minecraft:block.note_block.pling"
+volume = 1.0
+pitch = 1.0
+```
+
+Sound behavior details:
+
+- Setting a warning's `sound` to the exactly empty string `""` disables sound for that warning. Whitespace is not treated as empty.
+- Sound names must identify events registered in the running Minecraft version. Malformed or unavailable non-empty names are logged and skipped.
+- Volume accepts values from `0.0` through the maximum finite Java float value. Pitch accepts vanilla `/playsound` values from `0.0` through `2.0`.
+- Successfully reloaded server-config values apply to subsequent warnings without a restart; values are read when each warning fires.
+- A player disconnecting immediately before sound playback, an invalid sound, or an unexpected playback failure does not suppress the text warning or prevent the warning threshold from being persisted as consumed.
+- Offline and missed warnings do not play sounds, and login reminders remain silent.
+
 ## Enforcement Loop
 
 The server runs a periodic enforcement pass approximately once per minute.
@@ -345,7 +377,7 @@ If `start` exists and the current instant has not yet reached `start`, the enfor
 
 If so:
 
-- If the player is online, the corresponding warning message is sent.
+- If the player is online, the corresponding warning message and configured sound are sent.
 - The `warningsSent` counter is advanced and persisted to reflect the warning that was just consumed and any larger thresholds that were skipped.
 
 ### Ban Start Phase
@@ -472,6 +504,7 @@ A fresh implementation should be considered compatible only if it preserves the 
 - supported slash commands and argument forms
 - player/admin permission split
 - exact warning thresholds
+- independently configurable warning sounds with the documented defaults and disable behavior
 - 8-hour default ban window
 - login reminder behavior
 - immediate disconnect at ban start with `Good night!`

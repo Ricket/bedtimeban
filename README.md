@@ -126,6 +126,29 @@ Notes:
 
 State is persisted in a JSON file under the server's `serverconfig` directory as `bedtimeban-state.json`.
 
+## Warning Sound Configuration
+
+Warning sounds are configured per world in `serverconfig/bedtimeban-server.toml`. The server sends vanilla sound events, so players do not need a client-side mod or resource pack.
+
+```toml
+[warningSounds.fifteenMinutes]
+sound = "minecraft:block.note_block.chime"
+volume = 0.7
+pitch = 1.189207
+
+[warningSounds.fiveMinutes]
+sound = "minecraft:block.note_block.chime"
+volume = 0.7
+pitch = 1.189207
+
+[warningSounds.oneMinute]
+sound = "minecraft:block.note_block.pling"
+volume = 1.0
+pitch = 1.0
+```
+
+Set a `sound` value to the empty string `""` to disable sound for that warning. Malformed or unavailable sound IDs are logged and skipped without affecting the warning message. Successfully reloaded config values apply to subsequent warnings.
+
 ## Notes
 
 - This mod is intended to be server-side only.

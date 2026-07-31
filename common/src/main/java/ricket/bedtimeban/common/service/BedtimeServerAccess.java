@@ -14,6 +14,12 @@ public interface BedtimeServerAccess {
 
     void sendSystemMessage(UUID playerUuid, String message);
 
+    /**
+     * Plays a registered vanilla sound for one player without requiring a client-side mod.
+     * Invalid or unavailable sound names are reported through the return value rather than thrown.
+     */
+    SoundPlaybackResult playSound(UUID playerUuid, String soundName, float volume, float pitch);
+
     String uuidToDisplayName(UUID playerUuid);
 
     Optional<UUID> resolvePlayerUuid(String usernameOrUuid);

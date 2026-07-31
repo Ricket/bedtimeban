@@ -3,6 +3,8 @@ package ricket.bedtimeban.common.service;
 import ricket.bedtimeban.core.model.BanWarningThreshold;
 import ricket.bedtimeban.core.model.ScheduledBanRecord;
 import ricket.bedtimeban.core.service.BedtimeDomainService;
+import ricket.bedtimeban.common.config.WarningSoundConfig;
+import ricket.bedtimeban.common.config.WarningSoundSettings;
 
 import java.io.IOException;
 import java.time.Clock;
@@ -11,7 +13,6 @@ import java.time.Instant;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.function.Consumer;
 
 public final class BanEnforcementService {
     private static final Duration CHECK_INTERVAL = Duration.ofMinutes(1);
@@ -19,17 +20,25 @@ public final class BanEnforcementService {
     private final BedtimeRepository repository;
     private final BedtimeDomainService domainService;
     private final BedtimeMessagingService messagingService;
+    private final WarningSoundConfig warningSoundConfig;
     private final Clock clock;
     private Instant lastRun;
 
-    public BanEnforcementService(BedtimeRepository repository, BedtimeDomainService domainService, BedtimeMessagingService messagingService, Clock clock) {
+    public BanEnforcementService(
+        BedtimeRepository repository,
+        BedtimeDomainService domainService,
+        BedtimeMessagingService messagingService,
+        WarningSoundConfig warningSoundConfig,
+        Clock clock
+    ) {
         this.repository = repository;
         this.domainService = domainService;
         this.messagingService = messagingService;
+        this.warningSoundConfig = warningSoundConfig;
         this.clock = clock;
     }
 
-    public void tick(BedtimeServerAccess serverAccess, Consumer<String> logger) {
+    public void tick(BedtimeServerAccess serverAccess, BedtimeBanLogger logger) {
         Instant now = Instant.now(clock);
         if (lastRun != null && now.isBefore(lastRun.plus(CHECK_INTERVAL))) {
             return;
@@ -40,14 +49,19 @@ public final class BanEnforcementService {
             UUID playerUuid = entry.getKey();
             String playerName = serverAccess.uuidToDisplayName(playerUuid);
             try {
-                processEntry(serverAccess, now, entry.getValue());
+                processEntry(serverAccess, logger, now, entry.getValue());
             } catch (Exception e) {
-                logger.accept("Error processing scheduled ban data for " + playerName + ": " + e.getMessage());
+                logger.error("Error processing scheduled ban data for " + playerName + ": " + e.getMessage());
             }
         }
     }
 
-    private void processEntry(BedtimeServerAccess serverAccess, Instant now, ScheduledBanRecord record) throws IOException {
+    private void processEntry(
+        BedtimeServerAccess serverAccess,
+        BedtimeBanLogger logger,
+        Instant now,
+        ScheduledBanRecord record
+    ) throws IOException {
         if (record.end() != null && now.isAfter(record.end())) {
             serverAccess.unban(record.playerUuid());
             repository.removeScheduledBan(record.playerUuid());
@@ -80,8 +94,38 @@ public final class BanEnforcementService {
             if (serverAccess.isPlayerOnline(record.playerUuid())) {
                 String currentLocale = serverAccess.getPlayerLocale(record.playerUuid()).orElse(null);
                 serverAccess.sendSystemMessage(record.playerUuid(), messagingService.warningMessage(record.playerUuid(), currentLocale, warning));
+                playWarningSound(serverAccess, logger, record.playerUuid(), warning);
             }
             repository.putScheduledBan(record.withWarningsSent(pendingWarning.warningsSentAfterProcessing()));
+        }
+    }
+
+    private void playWarningSound(
+        BedtimeServerAccess serverAccess,
+        BedtimeBanLogger logger,
+        UUID playerUuid,
+        BanWarningThreshold warning
+    ) {
+        try {
+            WarningSoundSettings settings = warningSoundConfig.settingsFor(warning);
+            if (!settings.enabled()) {
+                return;
+            }
+
+            SoundPlaybackResult result = serverAccess.playSound(
+                playerUuid,
+                settings.soundName(),
+                settings.volume(),
+                settings.pitch()
+            );
+            if (result == SoundPlaybackResult.UNKNOWN_SOUND) {
+                logger.warn(
+                    "Configured warning sound '" + settings.soundName() + "' for " + warning.toUserString()
+                        + " is not registered; skipping sound."
+                );
+            }
+        } catch (Exception e) {
+            logger.error("Error playing warning sound for " + warning.toUserString() + ": " + e.getMessage());
         }
     }
 }

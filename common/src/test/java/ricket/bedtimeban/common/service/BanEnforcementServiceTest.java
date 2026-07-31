@@ -1,6 +1,8 @@
 package ricket.bedtimeban.common.service;
 
 import ricket.bedtimeban.common.localization.BedtimeTranslator;
+import ricket.bedtimeban.common.config.MutableWarningSoundConfigBuilder;
+import ricket.bedtimeban.common.config.WarningSoundConfig;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import ricket.bedtimeban.common.persistence.BedtimeStateStore;
@@ -37,10 +39,11 @@ class BanEnforcementServiceTest {
             repository,
             new BedtimeDomainService(Clock.systemUTC()),
             new BedtimeMessagingService(repository, new BedtimeDomainService(Clock.systemUTC()), new BedtimeTranslator()),
+            warningSoundConfig(),
             Clock.fixed(Instant.parse("2026-06-19T22:30:00Z"), ZoneOffset.UTC)
         );
 
-        service.tick(access, message -> {});
+        service.tick(access, new FakeLogger());
 
         assertTrue(access.unbanned.contains(userId));
         assertFalse(repository.hasScheduledBan(userId));
@@ -56,10 +59,11 @@ class BanEnforcementServiceTest {
             repository,
             new BedtimeDomainService(Clock.systemUTC()),
             new BedtimeMessagingService(repository, new BedtimeDomainService(Clock.systemUTC()), new BedtimeTranslator()),
+            warningSoundConfig(),
             Clock.fixed(Instant.parse("2026-06-19T22:30:00Z"), ZoneOffset.UTC)
         );
 
-        service.tick(access, message -> {});
+        service.tick(access, new FakeLogger());
 
         assertTrue(access.banned.contains(userId));
         assertEquals("Bedtime", access.banReason);
@@ -78,10 +82,11 @@ class BanEnforcementServiceTest {
             repository,
             new BedtimeDomainService(Clock.systemUTC()),
             new BedtimeMessagingService(repository, new BedtimeDomainService(Clock.systemUTC()), new BedtimeTranslator()),
+            warningSoundConfig(),
             Clock.fixed(Instant.parse("2026-06-19T22:30:00Z"), ZoneOffset.UTC)
         );
 
-        service.tick(access, message -> {});
+        service.tick(access, new FakeLogger());
 
         assertEquals(Instant.parse("2026-06-19T22:29:00Z"), repository.getScheduledBan(userId).start());
     }
@@ -93,16 +98,23 @@ class BanEnforcementServiceTest {
         repository.putScheduledBan(new ScheduledBanRecord(userId, Instant.parse("2026-06-19T22:40:00Z"), Instant.parse("2026-06-20T06:40:00Z"), "Bedtime", 1));
         FakeAccess access = new FakeAccess();
         access.onlineUsers.add(userId);
+        MutableWarningSoundConfigBuilder builder = new MutableWarningSoundConfigBuilder();
+        WarningSoundConfig config = WarningSoundConfig.define(builder);
+        builder.setString("warningSounds.fiveMinutes.sound", "minecraft:entity.player.levelup");
+        builder.setDouble("warningSounds.fiveMinutes.volume", 0.25D);
+        builder.setDouble("warningSounds.fiveMinutes.pitch", 1.5D);
         BanEnforcementService service = new BanEnforcementService(
             repository,
             new BedtimeDomainService(Clock.systemUTC()),
             new BedtimeMessagingService(repository, new BedtimeDomainService(Clock.systemUTC()), new BedtimeTranslator()),
+            config,
             Clock.fixed(Instant.parse("2026-06-19T22:36:00Z"), ZoneOffset.UTC)
         );
 
-        service.tick(access, message -> {});
+        service.tick(access, new FakeLogger());
 
         assertEquals(List.of("5 minutes until bedtime!"), access.messages);
+        assertEquals(List.of(new SoundRequest("minecraft:entity.player.levelup", 0.25F, 1.5F)), access.sounds);
         assertEquals(2, repository.getScheduledBan(userId).warningsSent());
     }
 
@@ -116,12 +128,14 @@ class BanEnforcementServiceTest {
             repository,
             new BedtimeDomainService(Clock.systemUTC()),
             new BedtimeMessagingService(repository, new BedtimeDomainService(Clock.systemUTC()), new BedtimeTranslator()),
+            warningSoundConfig(),
             Clock.fixed(Instant.parse("2026-06-19T22:36:00Z"), ZoneOffset.UTC)
         );
 
-        service.tick(access, message -> {});
+        service.tick(access, new FakeLogger());
 
         assertTrue(access.messages.isEmpty());
+        assertTrue(access.sounds.isEmpty());
         assertEquals(2, repository.getScheduledBan(userId).warningsSent());
     }
 
@@ -136,13 +150,133 @@ class BanEnforcementServiceTest {
             repository,
             new BedtimeDomainService(Clock.systemUTC()),
             new BedtimeMessagingService(repository, new BedtimeDomainService(Clock.systemUTC()), new BedtimeTranslator()),
+            warningSoundConfig(),
             Clock.fixed(Instant.parse("2026-06-19T22:29:30Z"), ZoneOffset.UTC)
         );
 
-        service.tick(access, message -> {});
+        service.tick(access, new FakeLogger());
 
         assertEquals(List.of("1 minute until bedtime!"), access.messages);
+        assertEquals(List.of(new SoundRequest("minecraft:block.note_block.pling", 1.0F, 1.0F)), access.sounds);
         assertEquals(3, repository.getScheduledBan(userId).warningsSent());
+    }
+
+    @Test
+    void fifteenMinuteWarningUsesItsConfiguredSound() throws Exception {
+        UUID userId = UUID.randomUUID();
+        BedtimeRepository repository = repository();
+        repository.putScheduledBan(new ScheduledBanRecord(
+            userId,
+            Instant.parse("2026-06-19T22:45:00Z"),
+            Instant.parse("2026-06-20T06:45:00Z"),
+            "Bedtime",
+            0
+        ));
+        FakeAccess access = new FakeAccess();
+        access.onlineUsers.add(userId);
+        BanEnforcementService service = serviceAt(repository, warningSoundConfig(), "2026-06-19T22:30:30Z");
+
+        service.tick(access, new FakeLogger());
+
+        assertEquals(List.of("15 minutes until bedtime!"), access.messages);
+        assertEquals(List.of(new SoundRequest("minecraft:block.note_block.chime", 0.7F, 1.189207F)), access.sounds);
+        assertEquals(1, repository.getScheduledBan(userId).warningsSent());
+    }
+
+    @Test
+    void emptySoundDisablesPlaybackWithoutSuppressingWarning() throws Exception {
+        UUID userId = UUID.randomUUID();
+        BedtimeRepository repository = repository();
+        repository.putScheduledBan(new ScheduledBanRecord(
+            userId,
+            Instant.parse("2026-06-19T22:40:00Z"),
+            Instant.parse("2026-06-20T06:40:00Z"),
+            "Bedtime",
+            1
+        ));
+        MutableWarningSoundConfigBuilder builder = new MutableWarningSoundConfigBuilder();
+        WarningSoundConfig config = WarningSoundConfig.define(builder);
+        builder.setString("warningSounds.fiveMinutes.sound", "");
+        FakeAccess access = new FakeAccess();
+        access.onlineUsers.add(userId);
+        BanEnforcementService service = serviceAt(repository, config, "2026-06-19T22:36:00Z");
+
+        service.tick(access, new FakeLogger());
+
+        assertEquals(List.of("5 minutes until bedtime!"), access.messages);
+        assertTrue(access.sounds.isEmpty());
+        assertEquals(2, repository.getScheduledBan(userId).warningsSent());
+    }
+
+    @Test
+    void unknownSoundIsLoggedWithoutPreventingWarningConsumption() throws Exception {
+        UUID userId = UUID.randomUUID();
+        BedtimeRepository repository = repository();
+        repository.putScheduledBan(new ScheduledBanRecord(
+            userId,
+            Instant.parse("2026-06-19T22:40:00Z"),
+            Instant.parse("2026-06-20T06:40:00Z"),
+            "Bedtime",
+            1
+        ));
+        FakeAccess access = new FakeAccess();
+        access.onlineUsers.add(userId);
+        access.soundResult = SoundPlaybackResult.UNKNOWN_SOUND;
+        FakeLogger logger = new FakeLogger();
+        BanEnforcementService service = serviceAt(repository, warningSoundConfig(), "2026-06-19T22:36:00Z");
+
+        service.tick(access, logger);
+
+        assertEquals(1, logger.warnings.size());
+        assertTrue(logger.warnings.get(0).contains("minecraft:block.note_block.chime"));
+        assertEquals(2, repository.getScheduledBan(userId).warningsSent());
+    }
+
+    @Test
+    void unavailablePlayerDoesNotProduceInvalidSoundWarning() throws Exception {
+        UUID userId = UUID.randomUUID();
+        BedtimeRepository repository = repository();
+        repository.putScheduledBan(new ScheduledBanRecord(
+            userId,
+            Instant.parse("2026-06-19T22:40:00Z"),
+            Instant.parse("2026-06-20T06:40:00Z"),
+            "Bedtime",
+            1
+        ));
+        FakeAccess access = new FakeAccess();
+        access.onlineUsers.add(userId);
+        access.soundResult = SoundPlaybackResult.PLAYER_UNAVAILABLE;
+        FakeLogger logger = new FakeLogger();
+        BanEnforcementService service = serviceAt(repository, warningSoundConfig(), "2026-06-19T22:36:00Z");
+
+        service.tick(access, logger);
+
+        assertTrue(logger.warnings.isEmpty());
+        assertTrue(logger.errors.isEmpty());
+        assertEquals(2, repository.getScheduledBan(userId).warningsSent());
+    }
+
+    @Test
+    void playbackFailureIsLoggedWithoutPreventingWarningConsumption() throws Exception {
+        UUID userId = UUID.randomUUID();
+        BedtimeRepository repository = repository();
+        repository.putScheduledBan(new ScheduledBanRecord(
+            userId,
+            Instant.parse("2026-06-19T22:40:00Z"),
+            Instant.parse("2026-06-20T06:40:00Z"),
+            "Bedtime",
+            1
+        ));
+        FakeAccess access = new FakeAccess();
+        access.onlineUsers.add(userId);
+        access.throwDuringPlayback = true;
+        FakeLogger logger = new FakeLogger();
+        BanEnforcementService service = serviceAt(repository, warningSoundConfig(), "2026-06-19T22:36:00Z");
+
+        service.tick(access, logger);
+
+        assertEquals(1, logger.errors.size());
+        assertEquals(2, repository.getScheduledBan(userId).warningsSent());
     }
 
     private BedtimeRepository repository() throws Exception {
@@ -151,11 +285,33 @@ class BanEnforcementServiceTest {
         return repository;
     }
 
+    private static WarningSoundConfig warningSoundConfig() {
+        return WarningSoundConfig.define(new MutableWarningSoundConfigBuilder());
+    }
+
+    private static BanEnforcementService serviceAt(
+        BedtimeRepository repository,
+        WarningSoundConfig warningSoundConfig,
+        String instant
+    ) {
+        BedtimeDomainService domainService = new BedtimeDomainService(Clock.systemUTC());
+        return new BanEnforcementService(
+            repository,
+            domainService,
+            new BedtimeMessagingService(repository, domainService, new BedtimeTranslator()),
+            warningSoundConfig,
+            Clock.fixed(Instant.parse(instant), ZoneOffset.UTC)
+        );
+    }
+
     private static final class FakeAccess implements BedtimeServerAccess {
         private final List<UUID> banned = new ArrayList<>();
         private final List<UUID> unbanned = new ArrayList<>();
         private final List<UUID> onlineUsers = new ArrayList<>();
         private final List<String> messages = new ArrayList<>();
+        private final List<SoundRequest> sounds = new ArrayList<>();
+        private SoundPlaybackResult soundResult = SoundPlaybackResult.PLAYED;
+        private boolean throwDuringPlayback;
         private boolean banResult = true;
         private String banReason;
         private String disconnectMessage;
@@ -183,6 +339,15 @@ class BanEnforcementServiceTest {
         @Override
         public void sendSystemMessage(UUID playerUuid, String message) {
             messages.add(message);
+        }
+
+        @Override
+        public SoundPlaybackResult playSound(UUID playerUuid, String soundName, float volume, float pitch) {
+            if (throwDuringPlayback) {
+                throw new IllegalStateException("sound failure");
+            }
+            sounds.add(new SoundRequest(soundName, volume, pitch));
+            return soundResult;
         }
 
         @Override
@@ -218,6 +383,24 @@ class BanEnforcementServiceTest {
         @Override
         public Optional<UUID> resolveOnlinePlayerUuid(String username) {
             return Optional.empty();
+        }
+    }
+
+    private record SoundRequest(String soundName, float volume, float pitch) {
+    }
+
+    private static final class FakeLogger implements BedtimeBanLogger {
+        private final List<String> warnings = new ArrayList<>();
+        private final List<String> errors = new ArrayList<>();
+
+        @Override
+        public void warn(String message) {
+            warnings.add(message);
+        }
+
+        @Override
+        public void error(String message) {
+            errors.add(message);
         }
     }
 }
