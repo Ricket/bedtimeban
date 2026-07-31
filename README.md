@@ -57,6 +57,8 @@ Check formatting without changing files:
 
 These Gradle tasks are the source of truth for formatting, regardless of IDE settings.
 
+A normal local `build` or `test` does not run Spotless. Run `spotlessCheck` explicitly before pushing; CI enforces it in a separate JDK 21 formatting job so the Java 17 Forge build remains compatible.
+
 ## CI And Releases
 
 GitHub Actions validates all supported targets on every pull request to `master` and every push to `master`.
