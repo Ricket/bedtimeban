@@ -1,11 +1,5 @@
 package ricket.bedtimeban.core.service;
 
-import ricket.bedtimeban.core.model.BanWarningThreshold;
-import ricket.bedtimeban.core.model.ScheduledBanRecord;
-import ricket.bedtimeban.core.time.BedtimeFormatting;
-import ricket.bedtimeban.core.time.BedtimeScheduleCalculator;
-import ricket.bedtimeban.core.time.BedtimeTimeParser;
-
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -16,154 +10,166 @@ import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 import java.util.UUID;
+import ricket.bedtimeban.core.model.BanWarningThreshold;
+import ricket.bedtimeban.core.model.ScheduledBanRecord;
+import ricket.bedtimeban.core.time.BedtimeFormatting;
+import ricket.bedtimeban.core.time.BedtimeScheduleCalculator;
+import ricket.bedtimeban.core.time.BedtimeTimeParser;
 
 public final class BedtimeDomainService {
-    private final Clock clock;
-    private final BedtimeScheduleCalculator scheduleCalculator;
+  private final Clock clock;
+  private final BedtimeScheduleCalculator scheduleCalculator;
 
-    public BedtimeDomainService(Clock clock) {
-        this.clock = clock;
-        this.scheduleCalculator = new BedtimeScheduleCalculator(clock);
+  public BedtimeDomainService(Clock clock) {
+    this.clock = clock;
+    this.scheduleCalculator = new BedtimeScheduleCalculator(clock);
+  }
+
+  public Optional<ZoneId> parseZoneId(String zoneId) {
+    try {
+      return Optional.of(ZoneId.of(zoneId));
+    } catch (Exception ignored) {
+      return Optional.empty();
+    }
+  }
+
+  public Optional<LocalTime> parseBedtime(String bedtime) {
+    return BedtimeTimeParser.parse(bedtime);
+  }
+
+  public ScheduledBanRecord scheduleBan(UUID playerUuid, ZoneId zoneId, LocalTime bedtime) {
+    ZonedDateTime scheduled = scheduleCalculator.calculate(bedtime, zoneId);
+    return scheduleBan(playerUuid, scheduled);
+  }
+
+  public ScheduleBedtimeResult scheduleOrUpdateBan(
+      UUID playerUuid, ZoneId zoneId, LocalTime bedtime, ScheduledBanRecord existing) {
+    return scheduleOrUpdateBan(playerUuid, zoneId, bedtime, existing, false);
+  }
+
+  public ScheduleBedtimeResult scheduleOrAdminUpdateBan(
+      UUID playerUuid, ZoneId zoneId, LocalTime bedtime, ScheduledBanRecord existing) {
+    return scheduleOrUpdateBan(playerUuid, zoneId, bedtime, existing, true);
+  }
+
+  private ScheduleBedtimeResult scheduleOrUpdateBan(
+      UUID playerUuid,
+      ZoneId zoneId,
+      LocalTime bedtime,
+      ScheduledBanRecord existing,
+      boolean adminOverride) {
+    ZonedDateTime scheduled = scheduleCalculator.calculate(bedtime, zoneId);
+    Instant scheduledInstant = scheduled.toInstant();
+    if (existing == null) {
+      return new ScheduleBedtimeResult(
+          ScheduleBedtimeStatus.CREATED, scheduleBan(playerUuid, scheduled), scheduled);
     }
 
-    public Optional<ZoneId> parseZoneId(String zoneId) {
-        try {
-            return Optional.of(ZoneId.of(zoneId));
-        } catch (Exception ignored) {
-            return Optional.empty();
-        }
+    if (existing.start() == null) {
+      return new ScheduleBedtimeResult(ScheduleBedtimeStatus.REJECTED_ACTIVE, existing, null);
     }
 
-    public Optional<LocalTime> parseBedtime(String bedtime) {
-        return BedtimeTimeParser.parse(bedtime);
+    int comparison = scheduledInstant.compareTo(existing.start());
+    if (comparison == 0) {
+      return new ScheduleBedtimeResult(ScheduleBedtimeStatus.UNCHANGED, existing, scheduled);
     }
 
-    public ScheduledBanRecord scheduleBan(UUID playerUuid, ZoneId zoneId, LocalTime bedtime) {
-        ZonedDateTime scheduled = scheduleCalculator.calculate(bedtime, zoneId);
-        return scheduleBan(playerUuid, scheduled);
+    if (!scheduledInstant.isAfter(Instant.now(clock))) {
+      return new ScheduleBedtimeResult(ScheduleBedtimeStatus.REJECTED_PAST, existing, null);
     }
 
-    public ScheduleBedtimeResult scheduleOrUpdateBan(UUID playerUuid, ZoneId zoneId, LocalTime bedtime, ScheduledBanRecord existing) {
-        return scheduleOrUpdateBan(playerUuid, zoneId, bedtime, existing, false);
+    if (comparison > 0 && !adminOverride) {
+      return new ScheduleBedtimeResult(
+          ScheduleBedtimeStatus.REJECTED_LATER_FOR_PLAYER, existing, null);
     }
 
-    public ScheduleBedtimeResult scheduleOrAdminUpdateBan(UUID playerUuid, ZoneId zoneId, LocalTime bedtime, ScheduledBanRecord existing) {
-        return scheduleOrUpdateBan(playerUuid, zoneId, bedtime, existing, true);
+    return new ScheduleBedtimeResult(
+        adminOverride
+            ? ScheduleBedtimeStatus.UPDATED_BY_ADMIN
+            : ScheduleBedtimeStatus.UPDATED_EARLIER,
+        scheduleBan(playerUuid, scheduled),
+        scheduled);
+  }
+
+  public Optional<PendingWarning> nextWarningThreshold(ScheduledBanRecord record, Instant now) {
+    if (record == null || record.start() == null) {
+      return Optional.empty();
+    }
+    BanWarningThreshold[] thresholds = BanWarningThreshold.values();
+    if (record.warningsSent() < 0 || record.warningsSent() >= thresholds.length) {
+      return Optional.empty();
     }
 
-    private ScheduleBedtimeResult scheduleOrUpdateBan(UUID playerUuid, ZoneId zoneId, LocalTime bedtime, ScheduledBanRecord existing, boolean adminOverride) {
-        ZonedDateTime scheduled = scheduleCalculator.calculate(bedtime, zoneId);
-        Instant scheduledInstant = scheduled.toInstant();
-        if (existing == null) {
-            return new ScheduleBedtimeResult(
-                ScheduleBedtimeStatus.CREATED,
-                scheduleBan(playerUuid, scheduled),
-                scheduled
-            );
-        }
-
-        if (existing.start() == null) {
-            return new ScheduleBedtimeResult(ScheduleBedtimeStatus.REJECTED_ACTIVE, existing, null);
-        }
-
-        int comparison = scheduledInstant.compareTo(existing.start());
-        if (comparison == 0) {
-            return new ScheduleBedtimeResult(ScheduleBedtimeStatus.UNCHANGED, existing, scheduled);
-        }
-
-        if (!scheduledInstant.isAfter(Instant.now(clock))) {
-            return new ScheduleBedtimeResult(ScheduleBedtimeStatus.REJECTED_PAST, existing, null);
-        }
-
-        if (comparison > 0 && !adminOverride) {
-            return new ScheduleBedtimeResult(ScheduleBedtimeStatus.REJECTED_LATER_FOR_PLAYER, existing, null);
-        }
-
-        return new ScheduleBedtimeResult(
-            adminOverride ? ScheduleBedtimeStatus.UPDATED_BY_ADMIN : ScheduleBedtimeStatus.UPDATED_EARLIER,
-            scheduleBan(playerUuid, scheduled),
-            scheduled
-        );
+    Duration remaining = Duration.between(now, record.start());
+    int selectedIndex = -1;
+    for (int index = record.warningsSent(); index < thresholds.length; index++) {
+      if (remaining.compareTo(thresholds[index].toDuration()) <= 0) {
+        selectedIndex = index;
+      }
     }
 
-    public Optional<PendingWarning> nextWarningThreshold(ScheduledBanRecord record, Instant now) {
-        if (record == null || record.start() == null) {
-            return Optional.empty();
-        }
-        BanWarningThreshold[] thresholds = BanWarningThreshold.values();
-        if (record.warningsSent() < 0 || record.warningsSent() >= thresholds.length) {
-            return Optional.empty();
-        }
-
-        Duration remaining = Duration.between(now, record.start());
-        int selectedIndex = -1;
-        for (int index = record.warningsSent(); index < thresholds.length; index++) {
-            if (remaining.compareTo(thresholds[index].toDuration()) <= 0) {
-                selectedIndex = index;
-            }
-        }
-
-        if (selectedIndex < 0) {
-            return Optional.empty();
-        }
-
-        return Optional.of(new PendingWarning(thresholds[selectedIndex], selectedIndex + 1));
+    if (selectedIndex < 0) {
+      return Optional.empty();
     }
 
-    public String formatReminder(Instant start, ZoneId zoneId, java.util.Locale locale) {
-        return BedtimeFormatting.formatReminder(start, zoneId, locale);
-    }
+    return Optional.of(new PendingWarning(thresholds[selectedIndex], selectedIndex + 1));
+  }
 
-    public String formatConfirmationTime(ZonedDateTime bedtime, java.util.Locale locale) {
-        return BedtimeFormatting.formatConfirmationTime(bedtime, locale);
-    }
+  public String formatReminder(Instant start, ZoneId zoneId, java.util.Locale locale) {
+    return BedtimeFormatting.formatReminder(start, zoneId, locale);
+  }
 
-    public BedtimeRelativeDay confirmationRelativeDay(ZonedDateTime bedtime) {
-        LocalDate today = Instant.now(clock).atZone(bedtime.getZone()).toLocalDate();
-        return bedtime.toLocalDate().isEqual(today) ? BedtimeRelativeDay.TODAY : BedtimeRelativeDay.TOMORROW;
-    }
+  public String formatConfirmationTime(ZonedDateTime bedtime, java.util.Locale locale) {
+    return BedtimeFormatting.formatConfirmationTime(bedtime, locale);
+  }
 
-    public ZonedDateTime calculateScheduledDateTime(ZoneId zoneId, LocalTime bedtime) {
-        return scheduleCalculator.calculate(bedtime, zoneId);
-    }
+  public BedtimeRelativeDay confirmationRelativeDay(ZonedDateTime bedtime) {
+    LocalDate today = Instant.now(clock).atZone(bedtime.getZone()).toLocalDate();
+    return bedtime.toLocalDate().isEqual(today)
+        ? BedtimeRelativeDay.TODAY
+        : BedtimeRelativeDay.TOMORROW;
+  }
 
-    private ScheduledBanRecord scheduleBan(UUID playerUuid, ZonedDateTime scheduled) {
-        Instant start = scheduled.toInstant();
-        Instant end = start.plus(8, ChronoUnit.HOURS);
-        Duration initialLeadTime = Duration.between(Instant.now(clock), start);
-        int skippedWarnings = skippedWarningCount(initialLeadTime);
-        return new ScheduledBanRecord(playerUuid, start, end, "Bedtime", skippedWarnings);
-    }
+  public ZonedDateTime calculateScheduledDateTime(ZoneId zoneId, LocalTime bedtime) {
+    return scheduleCalculator.calculate(bedtime, zoneId);
+  }
 
-    private int skippedWarningCount(Duration leadTime) {
-        BanWarningThreshold[] thresholds = BanWarningThreshold.values();
-        int skipped = 0;
-        for (BanWarningThreshold threshold : thresholds) {
-            if (leadTime.compareTo(threshold.toDuration()) < 0) {
-                skipped++;
-            }
-        }
-        return skipped;
-    }
+  private ScheduledBanRecord scheduleBan(UUID playerUuid, ZonedDateTime scheduled) {
+    Instant start = scheduled.toInstant();
+    Instant end = start.plus(8, ChronoUnit.HOURS);
+    Duration initialLeadTime = Duration.between(Instant.now(clock), start);
+    int skippedWarnings = skippedWarningCount(initialLeadTime);
+    return new ScheduledBanRecord(playerUuid, start, end, "Bedtime", skippedWarnings);
+  }
 
-    public record PendingWarning(BanWarningThreshold threshold, int warningsSentAfterProcessing) {
+  private int skippedWarningCount(Duration leadTime) {
+    BanWarningThreshold[] thresholds = BanWarningThreshold.values();
+    int skipped = 0;
+    for (BanWarningThreshold threshold : thresholds) {
+      if (leadTime.compareTo(threshold.toDuration()) < 0) {
+        skipped++;
+      }
     }
+    return skipped;
+  }
 
-    public record ScheduleBedtimeResult(ScheduleBedtimeStatus status, ScheduledBanRecord record, ZonedDateTime scheduled) {
-    }
+  public record PendingWarning(BanWarningThreshold threshold, int warningsSentAfterProcessing) {}
 
-    public enum ScheduleBedtimeStatus {
-        CREATED,
-        UPDATED_EARLIER,
-        UPDATED_BY_ADMIN,
-        UNCHANGED,
-        REJECTED_LATER_FOR_PLAYER,
-        REJECTED_PAST,
-        REJECTED_ACTIVE
-    }
+  public record ScheduleBedtimeResult(
+      ScheduleBedtimeStatus status, ScheduledBanRecord record, ZonedDateTime scheduled) {}
 
-    public enum BedtimeRelativeDay {
-        TODAY,
-        TOMORROW
-    }
+  public enum ScheduleBedtimeStatus {
+    CREATED,
+    UPDATED_EARLIER,
+    UPDATED_BY_ADMIN,
+    UNCHANGED,
+    REJECTED_LATER_FOR_PLAYER,
+    REJECTED_PAST,
+    REJECTED_ACTIVE
+  }
+
+  public enum BedtimeRelativeDay {
+    TODAY,
+    TOMORROW
+  }
 }

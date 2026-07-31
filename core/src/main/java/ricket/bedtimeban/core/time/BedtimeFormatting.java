@@ -9,17 +9,20 @@ import java.time.format.TextStyle;
 import java.util.Locale;
 
 public final class BedtimeFormatting {
-    private BedtimeFormatting() {
-    }
+  private BedtimeFormatting() {}
 
-    public static String formatReminder(Instant start, ZoneId zoneId, Locale locale) {
-        ZonedDateTime zonedDateTime = start.atZone(zoneId);
-        DateTimeFormatter formatter = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).localizedBy(locale);
-        return zonedDateTime.format(formatter) + " " + zoneId.getDisplayName(TextStyle.SHORT, locale);
-    }
+  public static String formatReminder(Instant start, ZoneId zoneId, Locale locale) {
+    ZonedDateTime zonedDateTime = start.atZone(zoneId);
+    DateTimeFormatter formatter =
+        DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).localizedBy(locale);
+    return zonedDateTime.format(formatter) + " " + zoneId.getDisplayName(TextStyle.SHORT, locale);
+  }
 
-    public static String formatConfirmationTime(ZonedDateTime bedtime, Locale locale) {
-        DateTimeFormatter formatter = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).localizedBy(locale);
-        return bedtime.format(formatter) + " " + bedtime.getZone().getDisplayName(TextStyle.SHORT, locale);
-    }
+  public static String formatConfirmationTime(ZonedDateTime bedtime, Locale locale) {
+    DateTimeFormatter formatter =
+        DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).localizedBy(locale);
+    return bedtime.format(formatter)
+        + " "
+        + bedtime.getZone().getDisplayName(TextStyle.SHORT, locale);
+  }
 }
