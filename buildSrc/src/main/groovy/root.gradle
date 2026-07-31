@@ -1,5 +1,6 @@
 plugins {
     id 'base'
+    id 'com.diffplug.spotless'
 }
 
 project.gradle.ext.properties.each { key, value ->
@@ -9,6 +10,21 @@ project.gradle.ext.properties.each { key, value ->
 def releaseVersionOverride = providers.gradleProperty('releaseVersion').orNull
 if (releaseVersionOverride) {
     rootProject.ext.set('mod_version', releaseVersionOverride)
+}
+
+spotless {
+    encoding 'UTF-8'
+    enforceCheck false
+
+    java {
+        target(
+            'core/src/**/*.java',
+            'common/src/**/*.java',
+            'forge/src/**/*.java',
+            'neoforge/src/**/*.java'
+        )
+        googleJavaFormat('1.35.0')
+    }
 }
 
 allprojects {
