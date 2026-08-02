@@ -19,6 +19,7 @@ SERVER_READY=false
 AUTO_PASSED=0
 CLIENT_PASSED=0
 SKIPPED=0
+BAN_DURATION_HOURS=8
 
 usage() {
   cat <<'EOF'
@@ -27,6 +28,9 @@ Usage: test-bedtimeban-common.sh <mc-version> <loader-project> <server-dir> <jav
 Internal shared harness used by:
   ./scripts/test-bedtimeban-1.20.1.sh
   ./scripts/test-bedtimeban-1.21.1.sh
+
+Run both version-specific wrappers separately before release. Stop the first test
+server before starting the other because both publish the same local port.
 
 The selected local test server is reset. Existing Bedtime Ban state, player bans,
 and operator entries are not preserved.
@@ -282,37 +286,58 @@ relative_word() {
 self_set_success() {
   local epoch="$1"
   if [[ "$(relative_word "${epoch}")" == "today" ]]; then
-    printf 'Ok, you will be banned at %s.\n' "$(display_time "${epoch}")"
+    printf 'Ok, you will be banned at %s for %s hours.\n' "$(display_time "${epoch}")" "${BAN_DURATION_HOURS}"
   else
-    printf 'Ok, you will be banned tomorrow at %s.\n' "$(display_time "${epoch}")"
+    printf 'Ok, you will be banned tomorrow at %s for %s hours.\n' "$(display_time "${epoch}")" "${BAN_DURATION_HOURS}"
   fi
 }
 
 self_set_same() {
   local epoch="$1"
   if [[ "$(relative_word "${epoch}")" == "today" ]]; then
-    printf 'Your bedtime is already set to %s.\n' "$(display_time "${epoch}")"
+    printf 'Your bedtime is already set to %s. You will be banned for %s hours.\n' "$(display_time "${epoch}")" "${BAN_DURATION_HOURS}"
   else
-    printf 'Your bedtime is already set to tomorrow at %s.\n' "$(display_time "${epoch}")"
+    printf 'Your bedtime is already set to tomorrow at %s. You will be banned for %s hours.\n' "$(display_time "${epoch}")" "${BAN_DURATION_HOURS}"
   fi
 }
 
 admin_set_success() {
   local epoch="$1"
   if [[ "$(relative_word "${epoch}")" == "today" ]]; then
-    printf "Updated %s's bedtime to %s.\n" "${PLAYER_NAME}" "$(display_time "${epoch}")"
+    printf "Updated %s's bedtime to %s with a ban duration of %s hours.\n" "${PLAYER_NAME}" "$(display_time "${epoch}")" "${BAN_DURATION_HOURS}"
   else
-    printf "Updated %s's bedtime to tomorrow at %s.\n" "${PLAYER_NAME}" "$(display_time "${epoch}")"
+    printf "Updated %s's bedtime to tomorrow at %s with a ban duration of %s hours.\n" "${PLAYER_NAME}" "$(display_time "${epoch}")" "${BAN_DURATION_HOURS}"
   fi
 }
 
 admin_set_same() {
   local epoch="$1"
   if [[ "$(relative_word "${epoch}")" == "today" ]]; then
-    printf "%s's bedtime is already set to %s.\n" "${PLAYER_NAME}" "$(display_time "${epoch}")"
+    printf "%s's bedtime is already set to %s with a ban duration of %s hours.\n" "${PLAYER_NAME}" "$(display_time "${epoch}")" "${BAN_DURATION_HOURS}"
   else
-    printf "%s's bedtime is already set to tomorrow at %s.\n" "${PLAYER_NAME}" "$(display_time "${epoch}")"
+    printf "%s's bedtime is already set to tomorrow at %s with a ban duration of %s hours.\n" "${PLAYER_NAME}" "$(display_time "${epoch}")" "${BAN_DURATION_HOURS}"
   fi
+}
+
+assert_duration_override() {
+  local expected_hours="$1"
+  jq -e --arg uuid "${PLAYER_UUID}" --argjson hours "${expected_hours}" '
+    any(.banDurations[]?; .playerUuid == $uuid and .hours == $hours)
+  ' "${STATE_FILE}" >/dev/null || fail "Expected persisted ban duration of ${expected_hours} hours"
+  printf 'PASS state: ban duration is %s hours\n' "${expected_hours}"
+  AUTO_PASSED=$((AUTO_PASSED + 1))
+}
+
+assert_scheduled_end() {
+  local target="$1"
+  local duration_hours="$2"
+  local expected_end
+  expected_end="$(date -u -d "@$((target + duration_hours * 60 * 60))" '+%Y-%m-%dT%H:%M:00Z')"
+  jq -e --arg uuid "${PLAYER_UUID}" --arg end "${expected_end}" '
+    any(.scheduledBans[]?; .playerUuid == $uuid and .end == $end)
+  ' "${STATE_FILE}" >/dev/null || fail "Expected scheduled ban end ${duration_hours} hours after bedtime"
+  printf 'PASS state: scheduled ban ends %s hours after bedtime\n' "${duration_hours}"
+  AUTO_PASSED=$((AUTO_PASSED + 1))
 }
 
 countdown_until() {
@@ -366,6 +391,11 @@ run_empty_and_admin_tests() {
   log "Clean-state player commands"
   client_check "/bedtime" "You haven't set a bedtime yet."
   client_check "/bedtime timezone" "You haven't set a timezone yet."
+  client_check "/bedtime duration" "Your ban duration is 8 hours."
+  client_check "/bedtime duration 4" "Updated your ban duration to 4 hours."
+  BAN_DURATION_HOURS=4
+  client_check "/bedtime duration" "Your ban duration is 4 hours."
+  assert_duration_override 4
   client_check "/bedtime set $(time_input "${target}")" 'You have not configured your timezone yet. Use `/bedtime timezone` to set your timezone first.'
   client_check "/bedtime set invalid" "The time argument should be a valid bedtime like 11:30pm or 23:30."
 
@@ -373,6 +403,11 @@ run_empty_and_admin_tests() {
   rcon_expect "bedtime timezone ${UNKNOWN_UUID} ${TEST_ZONE}" "That player is not known to Bedtime Ban: ${UNKNOWN_UUID}"
   rcon_expect "bedtime set ${UNKNOWN_UUID} $(time_input "${target}")" "That player is not known to Bedtime Ban: ${UNKNOWN_UUID}"
   rcon_expect "bedtime cancel ${UNKNOWN_UUID}" "That player is not known to Bedtime Ban: ${UNKNOWN_UUID}"
+  rcon_expect "bedtime duration ${UNKNOWN_UUID} 8" "That player is not known to Bedtime Ban: ${UNKNOWN_UUID}"
+  rcon_expect "bedtime duration ${PLAYER_NAME} 3" "Integer must not be less than 4"
+  rcon_expect "bedtime duration ${PLAYER_NAME} 13" "Integer must not be more than 12"
+  rcon_expect "bedtime duration ${PLAYER_NAME} 4.5" "Expected integer"
+  assert_duration_override 4
   rcon_expect "bedtime set ${PLAYER_NAME} invalid" "The time argument should be a valid bedtime like 11:30pm or 23:30."
   rcon_expect "bedtime set ${PLAYER_NAME} $(time_input "${target}")" "${PLAYER_NAME} has not configured a timezone yet."
   rcon_expect "bedtime timezone ${PLAYER_NAME} Invalid/Zone" 'No such timezone. Use a standard timezone ID like "US/Pacific", "America/Chicago", or "EDT".'
@@ -384,7 +419,7 @@ run_empty_and_admin_tests() {
   rcon_expect "bedtime cancel ${PLAYER_NAME}" "There was not a scheduled bedtime ban for ${PLAYER_NAME}."
 
   printf '\nIn Minecraft, type `/bedtime ` and press Tab.\n'
-  confirm 'As an ordinary player, are the only offered subcommands `set` and `timezone` (with no `cancel`)?'
+  confirm 'As an ordinary player, are the only offered subcommands `duration`, `set`, and `timezone` (with no `cancel`)?'
   CLIENT_PASSED=$((CLIENT_PASSED + 1))
 }
 
@@ -398,6 +433,12 @@ run_scheduling_tests() {
   admin_later="$(future_epoch 50)"
 
   client_check "/bedtime set $(time_input "${base}")" "$(self_set_success "${base}")"
+  assert_scheduled_end "${base}" 4
+  rcon_expect "bedtime duration ${PLAYER_NAME} 12" "Updated ${PLAYER_NAME}'s ban duration to 12 hours."
+  BAN_DURATION_HOURS=12
+  assert_duration_override 12
+  assert_scheduled_end "${base}" 12
+  client_check "/bedtime duration" "Your ban duration is 12 hours."
   client_check "/bedtime" "Reminder that your bedtime is: $(display_time "${base}")"
   client_check "/bedtime set $(time_input "${base}")" "$(self_set_same "${base}")"
   client_check "/bedtime set $(time_input "${later}")" "You already have a bedtime set. You can only change it to an earlier future time."
@@ -416,6 +457,8 @@ run_scheduling_tests() {
   wait_for_player_state true 300
   confirm "On login, did you see: Reminder that your bedtime is: $(display_time "${admin_later}")"
   CLIENT_PASSED=$((CLIENT_PASSED + 1))
+  assert_duration_override 12
+  assert_scheduled_end "${admin_later}" 12
   rcon_expect "bedtime cancel ${PLAYER_NAME}" "Cancelled the bedtime ban for ${PLAYER_NAME}."
   rcon_expect "bedtime cancel ${PLAYER_NAME}" "There was not a scheduled bedtime ban for ${PLAYER_NAME}."
 
@@ -445,11 +488,14 @@ run_operator_permission_test() {
   rcon_expect "op ${PLAYER_NAME}" "${PLAYER_NAME}"
   note "If tab completion does not refresh immediately, close chat and reopen it."
   printf '\nIn Minecraft, type `/bedtime ` and press Tab while opped.\n'
-  confirm 'Are the only offered subcommands still `set` and `timezone` (with no `cancel`)?'
+  confirm 'Are the only offered subcommands still `duration`, `set`, and `timezone` (with no `cancel`)?'
   CLIENT_PASSED=$((CLIENT_PASSED + 1))
 
   printf '\nNow try `/bedtime cancel` in Minecraft. It must be rejected and must not cancel the schedule.\n'
   confirm 'Was `/bedtime cancel` rejected as unavailable?'
+  CLIENT_PASSED=$((CLIENT_PASSED + 1))
+  printf '\nNow try `/bedtime duration %s 8` in Minecraft. It must be rejected as unavailable.\n' "${PLAYER_NAME}"
+  confirm 'Was the targeted duration command rejected while the self-service duration command remained available?'
   CLIENT_PASSED=$((CLIENT_PASSED + 1))
   client_check "/bedtime" "Reminder that your bedtime is: $(display_time "${target}")"
 
@@ -497,8 +543,9 @@ run_offline_warning_test() {
 
 assert_final_persisted_state() {
   local target="$1"
+  local duration_hours="$2"
   local expected_end deadline
-  expected_end="$(date -u -d "@$((target + 8 * 60 * 60))" '+%Y-%m-%dT%H:%M:00Z')"
+  expected_end="$(date -u -d "@$((target + duration_hours * 60 * 60))" '+%Y-%m-%dT%H:%M:00Z')"
 
   deadline=$((SECONDS + 15))
   while (( SECONDS < deadline )); do
@@ -510,13 +557,13 @@ assert_final_persisted_state() {
         and .reason == "Bedtime"
       )
     ' "${STATE_FILE}" >/dev/null 2>&1; then
-      printf 'PASS state: active ban ends exactly eight hours after bedtime\n'
+      printf 'PASS state: active ban ends exactly %s hours after bedtime\n' "${duration_hours}"
       AUTO_PASSED=$((AUTO_PASSED + 1))
       return 0
     fi
     sleep 1
   done
-  fail "Persisted active-ban state did not contain the expected cleared start and eight-hour end"
+  fail "Persisted active-ban state did not contain the expected cleared start and ${duration_hours}-hour end"
 }
 
 run_final_ban_test() {
@@ -545,11 +592,16 @@ run_final_ban_test() {
   confirm 'Were you disconnected with: Good night!'
   CLIENT_PASSED=$((CLIENT_PASSED + 1))
 
-  assert_final_persisted_state "${target}"
+  assert_final_persisted_state "${target}" 12
   rcon_expect "banlist players" "${PLAYER_NAME}"
   rcon_expect "bedtime set ${PLAYER_NAME} $(time_input "$(future_epoch 30)")" "Could not set a bedtime for ${PLAYER_NAME} because their bedtime ban is already active."
 
-  expected_expiration="$(date -u -d "@$((target + 8 * 60 * 60))" '+%Y-%m-%d at %H:%M:%S UTC')"
+  rcon_expect "bedtime duration ${PLAYER_NAME} 4" "Updated ${PLAYER_NAME}'s ban duration to 4 hours."
+  BAN_DURATION_HOURS=4
+  assert_duration_override 4
+  assert_final_persisted_state "${target}" 12
+
+  expected_expiration="$(date -u -d "@$((target + 12 * 60 * 60))" '+%Y-%m-%d at %H:%M:%S UTC')"
   printf '\nTry to reconnect. Expected vanilla screen:\n\n'
   printf '  Failed to connect to the server\n\n'
   printf '  You are banned from this server.\n'
