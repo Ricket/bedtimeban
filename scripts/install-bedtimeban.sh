@@ -14,10 +14,13 @@ usage() {
   cat <<'EOF'
 Usage:
   ./scripts/install-bedtimeban.sh pr <pr-number> [--target 1.20.1|1.21.1]
+  ./scripts/install-bedtimeban.sh run <run-id> [--target 1.20.1|1.21.1]
   ./scripts/install-bedtimeban.sh release <tag> [--target 1.20.1|1.21.1]
 
 Installs Bedtime Ban jars from GitHub into the local test server mod directories.
 Without --target, both supported targets are installed.
+PR mode uses the newest successful CI run for the PR head commit.
+Run mode downloads artifacts from the specified GitHub Actions run.
 EOF
 }
 
@@ -115,12 +118,16 @@ resolve_pr_run_id() {
     --json databaseId,headSha,conclusion,status \
     --limit 20 \
     | jq -r --arg head_sha "${head_sha}" '
-        map(select(.headSha == $head_sha))
+        map(select(
+          .headSha == $head_sha
+          and .status == "completed"
+          and .conclusion == "success"
+        ))
         | first
         | .databaseId // empty
       ')"
 
-  [[ -n "${run_id}" ]] || fail "No CI run found for PR #${pr_number} at ${head_sha}"
+  [[ -n "${run_id}" ]] || fail "No successful CI run found for PR #${pr_number} at ${head_sha}"
 
   echo "${run_id}"
 }
@@ -145,7 +152,7 @@ download_pr_artifact() {
   artifact_dir="${TMP_DIR}/${artifact_name}"
 
   if ! pr_artifact_available "${run_id}" "${target}"; then
-    echo "Skipping ${target}: CI artifact ${artifact_name} is not available yet for PR #${REF}"
+    echo "Skipping ${target}: CI artifact ${artifact_name} is not available in run ${run_id}"
     return 1
   fi
 
@@ -217,6 +224,9 @@ parse_args() {
     pr)
       [[ "${REF}" =~ ^[0-9]+$ ]] || fail "PR number must be numeric"
       ;;
+    run)
+      [[ "${REF}" =~ ^[0-9]+$ ]] || fail "Run ID must be numeric"
+      ;;
     release)
       [[ -n "${REF}" ]] || fail "Release tag is required"
       ;;
@@ -239,8 +249,12 @@ main() {
   trap cleanup EXIT
 
   case "${MODE}" in
-    pr)
-      run_id="$(resolve_pr_run_id "${REF}")"
+    pr|run)
+      if [[ "${MODE}" == "pr" ]]; then
+        run_id="$(resolve_pr_run_id "${REF}")"
+      else
+        run_id="${REF}"
+      fi
       for target in "${TARGETS[@]}"; do
         if ! download_pr_artifact "${run_id}" "${target}"; then
           continue
@@ -249,7 +263,7 @@ main() {
         install_jar "${target}" "${jar_path}"
         installed_count=$((installed_count + 1))
       done
-      (( installed_count > 0 )) || fail "No requested PR artifacts were ready to install for PR #${REF}"
+      (( installed_count > 0 )) || fail "No requested CI artifacts were ready to install from run ${run_id}"
       ;;
     release)
       download_release_assets "${REF}" "${TARGETS[@]}"
