@@ -32,7 +32,10 @@ public final class NeoForgeServerEvents {
     this.common = common;
     this.commandRegistrar =
         new BedtimeCommandRegistrar(
-            common.repository(), common.domainService(), common.messagingService());
+            common.repository(),
+            common.domainService(),
+            common.messagingService(),
+            common.banDurationService());
   }
 
   @SubscribeEvent

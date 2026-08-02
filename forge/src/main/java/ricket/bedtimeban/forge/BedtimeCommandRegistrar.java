@@ -1,6 +1,7 @@
 package ricket.bedtimeban.forge;
 
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.suggestion.Suggestions;
@@ -20,8 +21,10 @@ import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import ricket.bedtimeban.common.service.BanDurationService;
 import ricket.bedtimeban.common.service.BedtimeMessagingService;
 import ricket.bedtimeban.common.service.BedtimeRepository;
+import ricket.bedtimeban.core.model.BanDurationPolicy;
 import ricket.bedtimeban.core.model.PlayerTimezoneRecord;
 import ricket.bedtimeban.core.model.ScheduledBanRecord;
 import ricket.bedtimeban.core.service.BedtimeDomainService;
@@ -32,14 +35,17 @@ public final class BedtimeCommandRegistrar {
   private final BedtimeRepository repository;
   private final BedtimeDomainService domainService;
   private final BedtimeMessagingService messagingService;
+  private final BanDurationService banDurationService;
 
   public BedtimeCommandRegistrar(
       BedtimeRepository repository,
       BedtimeDomainService domainService,
-      BedtimeMessagingService messagingService) {
+      BedtimeMessagingService messagingService,
+      BanDurationService banDurationService) {
     this.repository = repository;
     this.domainService = domainService;
     this.messagingService = messagingService;
+    this.banDurationService = banDurationService;
   }
 
   public void register(CommandDispatcher<CommandSourceStack> dispatcher) {
@@ -68,6 +74,36 @@ public final class BedtimeCommandRegistrar {
                                                 ctx.getSource(),
                                                 StringArgumentType.getString(ctx, "player"),
                                                 StringArgumentType.getString(ctx, "tz"))))))
+            .then(
+                Commands.literal("duration")
+                    .executes(ctx -> executeDurationGet(ctx.getSource()))
+                    .then(
+                        Commands.argument(
+                                "hours",
+                                IntegerArgumentType.integer(
+                                    BanDurationPolicy.MIN_HOURS, BanDurationPolicy.MAX_HOURS))
+                            .requires(this::isRealPlayerSource)
+                            .executes(
+                                ctx ->
+                                    executeDurationSetSelf(
+                                        ctx.getSource(),
+                                        IntegerArgumentType.getInteger(ctx, "hours"))))
+                    .then(
+                        adminPlayerArgument()
+                            .requires(this::isServerAdminSource)
+                            .suggests(this::suggestKnownPlayers)
+                            .then(
+                                Commands.argument(
+                                        "hours",
+                                        IntegerArgumentType.integer(
+                                            BanDurationPolicy.MIN_HOURS,
+                                            BanDurationPolicy.MAX_HOURS))
+                                    .executes(
+                                        ctx ->
+                                            executeDurationSetTarget(
+                                                ctx.getSource(),
+                                                StringArgumentType.getString(ctx, "player"),
+                                                IntegerArgumentType.getInteger(ctx, "hours"))))))
             .then(
                 Commands.literal("set")
                     .then(
@@ -251,9 +287,10 @@ public final class BedtimeCommandRegistrar {
       }
 
       ScheduledBanRecord existing = repository.getScheduledBan(player.getUUID());
+      int durationHours = banDurationService.getHours(player.getUUID());
       BedtimeDomainService.ScheduleBedtimeResult result =
           domainService.scheduleOrUpdateBan(
-              player.getUUID(), timezone.zoneId(), bedtime.get(), existing);
+              player.getUUID(), timezone.zoneId(), bedtime.get(), durationHours, existing);
 
       if (result.status() == BedtimeDomainService.ScheduleBedtimeStatus.REJECTED_LATER_FOR_PLAYER
           || result.status() == BedtimeDomainService.ScheduleBedtimeStatus.REJECTED_ACTIVE) {
@@ -272,13 +309,15 @@ public final class BedtimeCommandRegistrar {
 
       if (result.status() == BedtimeDomainService.ScheduleBedtimeStatus.UNCHANGED) {
         source.sendSystemMessage(
-            Component.literal(messagingService.renderSetSameTime(result.scheduled(), locale)));
+            Component.literal(
+                messagingService.renderSetSameTime(result.scheduled(), durationHours, locale)));
         return 0;
       }
 
       repository.putScheduledBan(result.record());
       source.sendSystemMessage(
-          Component.literal(messagingService.renderSetSuccess(result.scheduled(), locale)));
+          Component.literal(
+              messagingService.renderSetSuccess(result.scheduled(), durationHours, locale)));
       return 0;
     } catch (Exception e) {
       throw new IllegalStateException("Failed to execute /bedtime set <time>", e);
@@ -317,9 +356,10 @@ public final class BedtimeCommandRegistrar {
       }
 
       ScheduledBanRecord existing = repository.getScheduledBan(targetUuid.get());
+      int durationHours = banDurationService.getHours(targetUuid.get());
       BedtimeDomainService.ScheduleBedtimeResult result =
           domainService.scheduleOrAdminUpdateBan(
-              targetUuid.get(), timezone.zoneId(), bedtime.get(), existing);
+              targetUuid.get(), timezone.zoneId(), bedtime.get(), durationHours, existing);
 
       if (result.status() == BedtimeDomainService.ScheduleBedtimeStatus.REJECTED_ACTIVE) {
         source.sendSystemMessage(
@@ -340,17 +380,79 @@ public final class BedtimeCommandRegistrar {
       if (result.status() == BedtimeDomainService.ScheduleBedtimeStatus.UNCHANGED) {
         source.sendSystemMessage(
             Component.literal(
-                messagingService.renderAdminSetSameTime(targetName, result.scheduled(), locale)));
+                messagingService.renderAdminSetSameTime(
+                    targetName, result.scheduled(), durationHours, locale)));
         return 0;
       }
 
       repository.putScheduledBan(result.record());
       source.sendSystemMessage(
           Component.literal(
-              messagingService.renderAdminSetSuccess(targetName, result.scheduled(), locale)));
+              messagingService.renderAdminSetSuccess(
+                  targetName, result.scheduled(), durationHours, locale)));
       return 0;
     } catch (Exception e) {
       throw new IllegalStateException("Failed to execute /bedtime set <player> <time>", e);
+    }
+  }
+
+  private int executeDurationGet(CommandSourceStack source) {
+    try {
+      ServerPlayer player = getPlayer(source);
+      if (player == null) {
+        return 1;
+      }
+      source.sendSystemMessage(
+          Component.literal(
+              messagingService.render(
+                  player.getLanguage(),
+                  "bedtimeban.command.duration.get.success",
+                  banDurationService.getHours(player.getUUID()))));
+      return 0;
+    } catch (Exception e) {
+      throw new IllegalStateException("Failed to execute /bedtime duration", e);
+    }
+  }
+
+  private int executeDurationSetSelf(CommandSourceStack source, int hours) {
+    try {
+      ServerPlayer player = getPlayer(source);
+      if (player == null) {
+        return 1;
+      }
+      banDurationService.setHours(player.getUUID(), hours);
+      source.sendSystemMessage(
+          Component.literal(
+              messagingService.render(
+                  player.getLanguage(), "bedtimeban.command.duration.set.success", hours)));
+      return 0;
+    } catch (Exception e) {
+      throw new IllegalStateException("Failed to execute /bedtime duration <hours>", e);
+    }
+  }
+
+  private int executeDurationSetTarget(
+      CommandSourceStack source, String userInputTarget, int hours) {
+    try {
+      String locale = sourceLocale(source);
+      Optional<UUID> targetUuid = resolveKnownTargetUuid(source, userInputTarget);
+      if (targetUuid.isEmpty()) {
+        source.sendSystemMessage(
+            Component.literal(
+                messagingService.render(
+                    locale, "bedtimeban.command.admin.target.unknown", userInputTarget)));
+        return 1;
+      }
+
+      String targetName = targetDisplayName(source, targetUuid.get(), userInputTarget);
+      banDurationService.setHours(targetUuid.get(), hours);
+      source.sendSystemMessage(
+          Component.literal(
+              messagingService.render(
+                  locale, "bedtimeban.command.admin.duration.success", targetName, hours)));
+      return 0;
+    } catch (Exception e) {
+      throw new IllegalStateException("Failed to execute /bedtime duration <player> <hours>", e);
     }
   }
 
@@ -439,7 +541,6 @@ public final class BedtimeCommandRegistrar {
   }
 
   private String targetDisplayName(CommandSourceStack source, UUID uuid, String fallback) {
-    PlayerTimezoneRecord ignored = repository.getTimezone(uuid);
     return repository.getLocale(uuid) != null && repository.getLocale(uuid).lastKnownName() != null
         ? repository.getLocale(uuid).lastKnownName()
         : new ServerBanAccess(source.getServer()).getPlayerName(uuid).orElse(fallback);

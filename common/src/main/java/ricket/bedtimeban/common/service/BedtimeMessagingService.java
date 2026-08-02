@@ -103,23 +103,24 @@ public final class BedtimeMessagingService {
     return zoneId.getDisplayName(TextStyle.FULL, locale) + " (" + zoneId.getId() + ")";
   }
 
-  public String renderSetSuccess(ZonedDateTime bedtime, String localeCode) {
-    return renderSetMessage(bedtime, localeCode, "bedtimeban.command.set.success");
+  public String renderSetSuccess(ZonedDateTime bedtime, int durationHours, String localeCode) {
+    return renderSetMessage(bedtime, durationHours, localeCode, "bedtimeban.command.set.success");
   }
 
-  public String renderSetSameTime(ZonedDateTime bedtime, String localeCode) {
-    return renderSetMessage(bedtime, localeCode, "bedtimeban.command.set.same_time");
+  public String renderSetSameTime(ZonedDateTime bedtime, int durationHours, String localeCode) {
+    return renderSetMessage(bedtime, durationHours, localeCode, "bedtimeban.command.set.same_time");
   }
 
-  public String renderAdminSetSuccess(String targetName, ZonedDateTime bedtime, String localeCode) {
+  public String renderAdminSetSuccess(
+      String targetName, ZonedDateTime bedtime, int durationHours, String localeCode) {
     return renderTargetedSetMessage(
-        targetName, bedtime, localeCode, "bedtimeban.command.admin.set.success");
+        targetName, bedtime, durationHours, localeCode, "bedtimeban.command.admin.set.success");
   }
 
   public String renderAdminSetSameTime(
-      String targetName, ZonedDateTime bedtime, String localeCode) {
+      String targetName, ZonedDateTime bedtime, int durationHours, String localeCode) {
     return renderTargetedSetMessage(
-        targetName, bedtime, localeCode, "bedtimeban.command.admin.set.same_time");
+        targetName, bedtime, durationHours, localeCode, "bedtimeban.command.admin.set.same_time");
   }
 
   public BedtimeTranslator translator() {
@@ -134,7 +135,8 @@ public final class BedtimeMessagingService {
     };
   }
 
-  private String renderSetMessage(ZonedDateTime bedtime, String localeCode, String baseKey) {
+  private String renderSetMessage(
+      ZonedDateTime bedtime, int durationHours, String localeCode, String baseKey) {
     Locale locale = translator.toJavaLocale(localeCode);
     String formattedTime = domainService.formatConfirmationTime(bedtime, locale);
     String key =
@@ -142,11 +144,15 @@ public final class BedtimeMessagingService {
           case TODAY -> baseKey + ".today";
           case TOMORROW -> baseKey + ".tomorrow";
         };
-    return render(localeCode, key, formattedTime);
+    return render(localeCode, key, formattedTime, durationHours);
   }
 
   private String renderTargetedSetMessage(
-      String targetName, ZonedDateTime bedtime, String localeCode, String baseKey) {
+      String targetName,
+      ZonedDateTime bedtime,
+      int durationHours,
+      String localeCode,
+      String baseKey) {
     Locale locale = translator.toJavaLocale(localeCode);
     String formattedTime = domainService.formatConfirmationTime(bedtime, locale);
     String key =
@@ -154,6 +160,6 @@ public final class BedtimeMessagingService {
           case TODAY -> baseKey + ".today";
           case TOMORROW -> baseKey + ".tomorrow";
         };
-    return render(localeCode, key, targetName, formattedTime);
+    return render(localeCode, key, targetName, formattedTime, durationHours);
   }
 }

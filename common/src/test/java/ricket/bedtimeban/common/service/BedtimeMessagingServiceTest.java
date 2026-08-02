@@ -25,12 +25,13 @@ class BedtimeMessagingServiceTest {
     ZonedDateTime bedtime =
         ZonedDateTime.of(2026, 6, 20, 23, 0, 0, 0, ZoneId.of("America/Chicago"));
 
-    String message = context.messagingService.renderSetSuccess(bedtime, "en_us");
+    String message = context.messagingService.renderSetSuccess(bedtime, 4, "en_us");
     String expected =
         context.translator.render(
             "en_us",
             "bedtimeban.command.set.success.today",
-            context.domainService.formatConfirmationTime(bedtime, Locale.US));
+            context.domainService.formatConfirmationTime(bedtime, Locale.US),
+            4);
 
     assertEquals(expected, message);
   }
@@ -40,12 +41,13 @@ class BedtimeMessagingServiceTest {
     TestContext context = messagingServiceAt("2026-06-20T03:00:00Z");
     ZonedDateTime bedtime = ZonedDateTime.of(2026, 6, 21, 1, 0, 0, 0, ZoneId.of("America/Chicago"));
 
-    String message = context.messagingService.renderSetSuccess(bedtime, "en_us");
+    String message = context.messagingService.renderSetSuccess(bedtime, 12, "en_us");
     String expected =
         context.translator.render(
             "en_us",
             "bedtimeban.command.set.success.tomorrow",
-            context.domainService.formatConfirmationTime(bedtime, Locale.US));
+            context.domainService.formatConfirmationTime(bedtime, Locale.US),
+            12);
 
     assertEquals(expected, message);
   }
@@ -55,14 +57,31 @@ class BedtimeMessagingServiceTest {
     TestContext context = messagingServiceAt("2026-06-20T03:00:00Z");
     ZonedDateTime bedtime = ZonedDateTime.of(2026, 6, 21, 1, 0, 0, 0, ZoneId.of("America/Chicago"));
 
-    String message = context.messagingService.renderSetSameTime(bedtime, "fr_fr");
+    String message = context.messagingService.renderSetSameTime(bedtime, 8, "fr_fr");
     String expected =
         context.translator.render(
             "fr_fr",
             "bedtimeban.command.set.same_time.tomorrow",
-            context.domainService.formatConfirmationTime(bedtime, Locale.FRANCE));
+            context.domainService.formatConfirmationTime(bedtime, Locale.FRANCE),
+            8);
 
     assertEquals(expected, message);
+  }
+
+  @Test
+  void rendersDurationMessages() {
+    TestContext context = messagingServiceAt("2026-06-20T18:00:00Z");
+
+    assertEquals(
+        "Your ban duration is 8 hours.",
+        context.messagingService.render("en_us", "bedtimeban.command.duration.get.success", 8));
+    assertEquals(
+        "Updated your ban duration to 4 hours.",
+        context.messagingService.render("en_us", "bedtimeban.command.duration.set.success", 4));
+    assertEquals(
+        "Updated Ricket's ban duration to 12 hours.",
+        context.messagingService.render(
+            "en_us", "bedtimeban.command.admin.duration.success", "Ricket", 12));
   }
 
   @Test

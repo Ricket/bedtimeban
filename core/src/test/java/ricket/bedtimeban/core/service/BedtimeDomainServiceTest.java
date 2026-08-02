@@ -20,7 +20,7 @@ class BedtimeDomainServiceTest {
     BedtimeDomainService service = new BedtimeDomainService(clock);
 
     ScheduledBanRecord record =
-        service.scheduleBan(UUID.randomUUID(), ZoneOffset.UTC, LocalTime.of(22, 30));
+        service.scheduleBan(UUID.randomUUID(), ZoneOffset.UTC, LocalTime.of(22, 30), 8);
 
     assertEquals(2, record.warningsSent());
   }
@@ -31,7 +31,7 @@ class BedtimeDomainServiceTest {
     BedtimeDomainService service = new BedtimeDomainService(clock);
 
     ScheduledBanRecord record =
-        service.scheduleBan(UUID.randomUUID(), ZoneOffset.UTC, LocalTime.of(22, 40));
+        service.scheduleBan(UUID.randomUUID(), ZoneOffset.UTC, LocalTime.of(22, 40), 8);
 
     assertEquals(1, record.warningsSent());
   }
@@ -93,7 +93,8 @@ class BedtimeDomainServiceTest {
     BedtimeDomainService service = new BedtimeDomainService(clock);
 
     BedtimeDomainService.ScheduleBedtimeResult result =
-        service.scheduleOrUpdateBan(UUID.randomUUID(), ZoneOffset.UTC, LocalTime.of(23, 30), null);
+        service.scheduleOrUpdateBan(
+            UUID.randomUUID(), ZoneOffset.UTC, LocalTime.of(23, 30), 8, null);
 
     assertEquals(BedtimeDomainService.ScheduleBedtimeStatus.CREATED, result.status());
     assertEquals(Instant.parse("2026-06-19T23:30:00Z"), result.record().start());
@@ -113,7 +114,7 @@ class BedtimeDomainServiceTest {
             0);
 
     BedtimeDomainService.ScheduleBedtimeResult result =
-        service.scheduleOrUpdateBan(userId, ZoneOffset.UTC, LocalTime.of(23, 30), existing);
+        service.scheduleOrUpdateBan(userId, ZoneOffset.UTC, LocalTime.of(23, 30), 8, existing);
 
     assertEquals(BedtimeDomainService.ScheduleBedtimeStatus.UPDATED_EARLIER, result.status());
     assertEquals(Instant.parse("2026-06-19T23:30:00Z"), result.record().start());
@@ -133,7 +134,7 @@ class BedtimeDomainServiceTest {
             0);
 
     BedtimeDomainService.ScheduleBedtimeResult result =
-        service.scheduleOrUpdateBan(userId, ZoneOffset.UTC, LocalTime.of(23, 30), existing);
+        service.scheduleOrUpdateBan(userId, ZoneOffset.UTC, LocalTime.of(23, 30), 8, existing);
 
     assertEquals(
         BedtimeDomainService.ScheduleBedtimeStatus.REJECTED_LATER_FOR_PLAYER, result.status());
@@ -153,7 +154,7 @@ class BedtimeDomainServiceTest {
             0);
 
     BedtimeDomainService.ScheduleBedtimeResult result =
-        service.scheduleOrUpdateBan(userId, ZoneOffset.UTC, LocalTime.of(23, 30), existing);
+        service.scheduleOrUpdateBan(userId, ZoneOffset.UTC, LocalTime.of(23, 30), 8, existing);
 
     assertEquals(BedtimeDomainService.ScheduleBedtimeStatus.UNCHANGED, result.status());
   }
@@ -172,7 +173,7 @@ class BedtimeDomainServiceTest {
             0);
 
     BedtimeDomainService.ScheduleBedtimeResult result =
-        service.scheduleOrUpdateBan(userId, ZoneId.of("UTC"), LocalTime.of(22, 30), existing);
+        service.scheduleOrUpdateBan(userId, ZoneId.of("UTC"), LocalTime.of(22, 30), 8, existing);
 
     assertEquals(BedtimeDomainService.ScheduleBedtimeStatus.REJECTED_PAST, result.status());
   }
@@ -186,7 +187,7 @@ class BedtimeDomainServiceTest {
         new ScheduledBanRecord(userId, null, Instant.parse("2026-06-20T07:30:00Z"), "Bedtime", 0);
 
     BedtimeDomainService.ScheduleBedtimeResult result =
-        service.scheduleOrUpdateBan(userId, ZoneOffset.UTC, LocalTime.of(21, 30), existing);
+        service.scheduleOrUpdateBan(userId, ZoneOffset.UTC, LocalTime.of(21, 30), 8, existing);
 
     assertEquals(BedtimeDomainService.ScheduleBedtimeStatus.REJECTED_ACTIVE, result.status());
   }
@@ -205,7 +206,7 @@ class BedtimeDomainServiceTest {
             0);
 
     BedtimeDomainService.ScheduleBedtimeResult result =
-        service.scheduleOrAdminUpdateBan(userId, ZoneOffset.UTC, LocalTime.of(23, 30), existing);
+        service.scheduleOrAdminUpdateBan(userId, ZoneOffset.UTC, LocalTime.of(23, 30), 8, existing);
 
     assertEquals(BedtimeDomainService.ScheduleBedtimeStatus.UPDATED_BY_ADMIN, result.status());
     assertEquals(Instant.parse("2026-06-19T23:30:00Z"), result.record().start());

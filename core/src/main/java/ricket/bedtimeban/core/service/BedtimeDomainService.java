@@ -38,20 +38,10 @@ public final class BedtimeDomainService {
     return BedtimeTimeParser.parse(bedtime);
   }
 
-  public ScheduledBanRecord scheduleBan(UUID playerUuid, ZoneId zoneId, LocalTime bedtime) {
-    return scheduleBan(playerUuid, zoneId, bedtime, BanDurationPolicy.DEFAULT_HOURS);
-  }
-
   public ScheduledBanRecord scheduleBan(
       UUID playerUuid, ZoneId zoneId, LocalTime bedtime, int durationHours) {
     ZonedDateTime scheduled = scheduleCalculator.calculate(bedtime, zoneId);
     return scheduleBan(playerUuid, scheduled, durationHours);
-  }
-
-  public ScheduleBedtimeResult scheduleOrUpdateBan(
-      UUID playerUuid, ZoneId zoneId, LocalTime bedtime, ScheduledBanRecord existing) {
-    return scheduleOrUpdateBan(
-        playerUuid, zoneId, bedtime, BanDurationPolicy.DEFAULT_HOURS, existing);
   }
 
   public ScheduleBedtimeResult scheduleOrUpdateBan(
@@ -61,12 +51,6 @@ public final class BedtimeDomainService {
       int durationHours,
       ScheduledBanRecord existing) {
     return scheduleOrUpdateBan(playerUuid, zoneId, bedtime, durationHours, existing, false);
-  }
-
-  public ScheduleBedtimeResult scheduleOrAdminUpdateBan(
-      UUID playerUuid, ZoneId zoneId, LocalTime bedtime, ScheduledBanRecord existing) {
-    return scheduleOrAdminUpdateBan(
-        playerUuid, zoneId, bedtime, BanDurationPolicy.DEFAULT_HOURS, existing);
   }
 
   public ScheduleBedtimeResult scheduleOrAdminUpdateBan(
