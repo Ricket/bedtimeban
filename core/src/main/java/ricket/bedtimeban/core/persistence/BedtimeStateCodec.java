@@ -189,10 +189,14 @@ public final class BedtimeStateCodec {
     for (JsonElement element : array) {
       try {
         JsonObject object = element.getAsJsonObject();
+        JsonElement hours = object.get("hours");
+        if (hours == null || !hours.isJsonPrimitive() || !hours.getAsJsonPrimitive().isNumber()) {
+          continue;
+        }
         consumer.accept(
             new PlayerBanDurationRecord(
                 UUID.fromString(object.get("playerUuid").getAsString()),
-                object.get("hours").getAsInt()));
+                hours.getAsBigDecimal().intValueExact()));
       } catch (RuntimeException ex) {
         // Ignore invalid persisted entries.
       }

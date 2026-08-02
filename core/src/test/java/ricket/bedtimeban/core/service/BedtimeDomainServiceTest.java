@@ -1,6 +1,7 @@
 package ricket.bedtimeban.core.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Clock;
@@ -224,5 +225,11 @@ class BedtimeDomainServiceTest {
 
     assertEquals(Instant.parse("2026-06-20T03:30:00Z"), minimum.end());
     assertEquals(Instant.parse("2026-06-20T11:30:00Z"), maximum.end());
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> service.scheduleBan(UUID.randomUUID(), ZoneOffset.UTC, LocalTime.of(23, 30), 3));
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> service.scheduleBan(UUID.randomUUID(), ZoneOffset.UTC, LocalTime.of(23, 30), 13));
   }
 }
