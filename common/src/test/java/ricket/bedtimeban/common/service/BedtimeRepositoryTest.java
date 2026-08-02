@@ -11,6 +11,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import ricket.bedtimeban.common.persistence.BedtimeStateStore;
+import ricket.bedtimeban.core.model.PlayerBanDurationRecord;
 import ricket.bedtimeban.core.model.PlayerLocaleRecord;
 import ricket.bedtimeban.core.model.PlayerTimezoneRecord;
 import ricket.bedtimeban.core.model.ScheduledBanRecord;
@@ -28,6 +29,7 @@ class BedtimeRepositoryTest {
     UUID userId = UUID.randomUUID();
     repository.putTimezone(new PlayerTimezoneRecord(userId, ZoneId.of("UTC")));
     repository.putLocale(new PlayerLocaleRecord(userId, "en_us", "Ricket"));
+    repository.putBanDuration(new PlayerBanDurationRecord(userId, 12), java.util.Optional.empty());
     repository.putScheduledBan(
         new ScheduledBanRecord(
             userId,
@@ -39,9 +41,22 @@ class BedtimeRepositoryTest {
     assertEquals("UTC", repository.getTimezone(userId).zoneId().getId());
     assertEquals("en_us", repository.getLocale(userId).locale());
     assertEquals("Ricket", repository.getLocale(userId).lastKnownName());
+    assertEquals(12, repository.getBanDurationHours(userId));
     assertTrue(repository.hasScheduledBan(userId));
     assertTrue(repository.removeScheduledBan(userId));
     assertFalse(repository.hasScheduledBan(userId));
+  }
+
+  @Test
+  void defaultsBanDurationWithoutPersistingAnOverride() throws Exception {
+    BedtimeRepository repository =
+        new BedtimeRepository(new BedtimeStateStore(new BedtimeStateCodec()));
+    repository.attachStore(tempDir.resolve("bedtimeban-state-default.json"));
+    UUID userId = UUID.randomUUID();
+
+    assertEquals(8, repository.getBanDurationHours(userId));
+    assertEquals(null, repository.getBanDuration(userId));
+    assertFalse(repository.isKnownPlayerUuid(userId));
   }
 
   @Test

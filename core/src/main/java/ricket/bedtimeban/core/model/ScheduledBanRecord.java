@@ -12,4 +12,8 @@ public record ScheduledBanRecord(
   public ScheduledBanRecord withWarningsSent(int newWarningsSent) {
     return new ScheduledBanRecord(playerUuid, start, end, reason, newWarningsSent);
   }
+
+  public ScheduledBanRecord withEnd(Instant newEnd) {
+    return new ScheduledBanRecord(playerUuid, start, newEnd, reason, warningsSent);
+  }
 }

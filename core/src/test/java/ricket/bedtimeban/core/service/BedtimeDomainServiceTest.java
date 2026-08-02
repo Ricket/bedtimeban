@@ -210,4 +210,18 @@ class BedtimeDomainServiceTest {
     assertEquals(BedtimeDomainService.ScheduleBedtimeStatus.UPDATED_BY_ADMIN, result.status());
     assertEquals(Instant.parse("2026-06-19T23:30:00Z"), result.record().start());
   }
+
+  @Test
+  void schedulesUsingConfiguredDuration() {
+    Clock clock = Clock.fixed(Instant.parse("2026-06-19T20:00:00Z"), ZoneOffset.UTC);
+    BedtimeDomainService service = new BedtimeDomainService(clock);
+
+    ScheduledBanRecord minimum =
+        service.scheduleBan(UUID.randomUUID(), ZoneOffset.UTC, LocalTime.of(23, 30), 4);
+    ScheduledBanRecord maximum =
+        service.scheduleBan(UUID.randomUUID(), ZoneOffset.UTC, LocalTime.of(23, 30), 12);
+
+    assertEquals(Instant.parse("2026-06-20T03:30:00Z"), minimum.end());
+    assertEquals(Instant.parse("2026-06-20T11:30:00Z"), maximum.end());
+  }
 }

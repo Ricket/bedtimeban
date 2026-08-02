@@ -7,6 +7,7 @@ import java.util.UUID;
 import ricket.bedtimeban.common.config.WarningSoundConfig;
 import ricket.bedtimeban.common.localization.BedtimeTranslator;
 import ricket.bedtimeban.common.persistence.BedtimeStateStore;
+import ricket.bedtimeban.common.service.BanDurationService;
 import ricket.bedtimeban.common.service.BanEnforcementService;
 import ricket.bedtimeban.common.service.BedtimeBanLogger;
 import ricket.bedtimeban.common.service.BedtimeMessagingService;
@@ -20,6 +21,7 @@ public final class BedtimeBanCommon {
   private final BedtimeDomainService domainService;
   private final BedtimeRepository repository;
   private final BedtimeMessagingService messagingService;
+  private final BanDurationService banDurationService;
   private final BanEnforcementService enforcementService;
   private final LoginReminderService loginReminderService;
 
@@ -28,6 +30,7 @@ public final class BedtimeBanCommon {
     repository = new BedtimeRepository(new BedtimeStateStore(new BedtimeStateCodec()));
     messagingService =
         new BedtimeMessagingService(repository, domainService, new BedtimeTranslator());
+    banDurationService = new BanDurationService(repository);
     enforcementService =
         new BanEnforcementService(
             repository, domainService, messagingService, warningSoundConfig, Clock.systemUTC());
@@ -44,6 +47,10 @@ public final class BedtimeBanCommon {
 
   public BedtimeMessagingService messagingService() {
     return messagingService;
+  }
+
+  public BanDurationService banDurationService() {
+    return banDurationService;
   }
 
   public void initialize(Path stateFile) {
