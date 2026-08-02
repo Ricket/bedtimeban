@@ -461,11 +461,11 @@ Ordinary players cannot:
 
 ### Admins / Operators
 
-Admins/operators can:
+In-game admins/operators can:
 
 - perform all ordinary player actions available to them as players
-- cancel their own scheduled bedtime using `/bedtime cancel`
-- cancel another player’s scheduled bedtime using `/bedtime cancel <playername-or-uuid>`
+
+Being an admin/operator does not grant access to the console-only command forms. In particular, in-game admins/operators cannot cancel their own or another player's bedtime. Cancellation with `/bedtime cancel <playername-or-uuid>` is available only from the server console or RCON.
 
 ## User-Visible Constraints and Quirks
 
@@ -476,7 +476,7 @@ The following behaviors are part of the current product contract and should be p
 - Bedtime is one-time only and must be set again for each play session.
 - Once a bedtime is scheduled, the player can only move it to an earlier future time.
 - Once a bedtime is scheduled, the player cannot change timezone.
-- Self-cancel is admin-only.
+- Players cannot cancel a bedtime from in game, including admins/operators; cancellation is available only from the server console or RCON and requires a player name or UUID.
 - Warning thresholds are fixed at 15, 5, and 1 minute.
 - Warning delivery depends on the player being online at the moment the threshold is processed.
 - The enforcement loop is periodic rather than exact-to-the-second.
@@ -488,7 +488,7 @@ The current product does not implement any of the following:
 
 - recurring schedules by weekday or calendar rule
 - custom ban durations
-- player self-service cancellation without admin privileges
+- player self-service cancellation, regardless of admin/operator privileges
 - post-scheduling bedtime edits that move the bedtime later
 - automatic typo correction beyond ordinary `/bedtime set` re-entry
 - automatic client-side timezone detection
@@ -502,7 +502,7 @@ A fresh implementation should be considered compatible only if it preserves the 
 - per-player stored timezone
 - one-time bedtime scheduling workflow
 - supported slash commands and argument forms
-- player/admin permission split
+- player/server-console permission split
 - exact warning thresholds
 - independently configurable warning sounds with the documented defaults and disable behavior
 - 8-hour default ban window
@@ -528,10 +528,10 @@ The following scenarios should all behave as described:
 10. An offline player misses those warnings and does not receive catch-up messages later.
 11. When bedtime arrives, the player is temporarily banned and immediately disconnected if online.
 12. After 8 hours elapse, the player is automatically unbanned and the scheduled record is removed.
-13. An admin can cancel their own bedtime using `/bedtime cancel`.
-14. An admin can cancel another player’s bedtime using `/bedtime cancel <playername>`.
-15. An admin can cancel another player’s bedtime using `/bedtime cancel <uuid>`.
-16. Cancellation of a nonexistent scheduled bedtime returns the appropriate no-schedule response.
+13. An in-game admin/operator cannot cancel their own or another player's bedtime.
+14. The server console or RCON can cancel a player's bedtime using `/bedtime cancel <playername>`.
+15. The server console or RCON can cancel a player's bedtime using `/bedtime cancel <uuid>`.
+16. Console/RCON cancellation of a nonexistent scheduled bedtime returns the appropriate no-schedule response.
 17. A bedtime entered earlier than the current minute but within the same local hour can trigger almost immediately instead of rolling to the next day.
 18. A player who tries to move an existing bedtime later is rejected.
 19. A player who re-enters the same resolved bedtime instant gets an informational no-op response.

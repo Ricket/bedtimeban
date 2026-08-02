@@ -137,10 +137,8 @@ Notes:
   Saves the caller's timezone if they do not already have a scheduled bedtime.
 - `/bedtime set <time>`
   Schedules a one-time bedtime using `11pm`, `11:30 pm`, `23:30`, or `23.30`. If a bedtime is already set, the player may only update it to an earlier future time.
-- `/bedtime cancel`
-  Admin-only self-cancel.
 - `/bedtime cancel <playername-or-uuid>`
-  Admin-only cancel for another player.
+  Server-console/RCON-only cancel for a player's scheduled bedtime or active bedtime ban. This command is not available to in-game players, including operators.
 
 State is persisted in a JSON file under the server's `serverconfig` directory as `bedtimeban-state.json`.
 
