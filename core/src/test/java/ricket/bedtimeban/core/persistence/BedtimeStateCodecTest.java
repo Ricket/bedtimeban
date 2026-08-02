@@ -20,7 +20,7 @@ class BedtimeStateCodecTest {
         BedtimeStateCodec codec = new BedtimeStateCodec();
         BedtimeState state = new BedtimeState(
             Map.of(userId, new PlayerTimezoneRecord(userId, ZoneId.of("America/Chicago"))),
-            Map.of(userId, new PlayerLocaleRecord(userId, "en_us")),
+            Map.of(userId, new PlayerLocaleRecord(userId, "en_us", "Ricket")),
             Map.of(userId, new ScheduledBanRecord(userId, Instant.parse("2026-06-19T22:30:00Z"), Instant.parse("2026-06-20T06:30:00Z"), "Bedtime", 1))
         );
 
@@ -50,5 +50,22 @@ class BedtimeStateCodecTest {
         assertEquals(1, decoded.timezones().size());
         assertEquals(1, decoded.scheduledBans().size());
         assertTrue(decoded.timezones().containsKey(UUID.fromString("11111111-1111-1111-1111-111111111111")));
+    }
+
+    @Test
+    void decodesLegacyLocaleEntriesWithoutPlayerName() {
+        BedtimeStateCodec codec = new BedtimeStateCodec();
+        String json = """
+            {
+              "locales": [
+                {"playerUuid": "11111111-1111-1111-1111-111111111111", "locale": "en_us"}
+              ]
+            }
+            """;
+
+        BedtimeState decoded = codec.decode(json);
+
+        assertEquals("en_us", decoded.locales().get(UUID.fromString("11111111-1111-1111-1111-111111111111")).locale());
+        assertEquals(null, decoded.locales().get(UUID.fromString("11111111-1111-1111-1111-111111111111")).lastKnownName());
     }
 }

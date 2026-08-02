@@ -7,10 +7,12 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.players.PlayerList;
 import net.minecraft.server.players.UserBanList;
 import net.minecraft.server.players.UserBanListEntry;
+import net.minecraft.server.players.UserWhiteList;
 import ricket.bedtimeban.common.service.BedtimeServerAccess;
 
 import java.time.Instant;
 import java.util.Date;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
@@ -85,9 +87,37 @@ public final class ServerBanAccess implements BedtimeServerAccess {
     }
 
     @Override
+    public Optional<UUID> resolveOnlinePlayerUuid(String username) {
+        ServerPlayer onlinePlayer = server.getPlayerList().getPlayerByName(username);
+        return onlinePlayer == null ? Optional.empty() : Optional.of(onlinePlayer.getUUID());
+    }
+
+    @Override
     public Optional<String> getPlayerLocale(UUID playerUuid) {
         ServerPlayer player = server.getPlayerList().getPlayer(playerUuid);
         return player == null ? Optional.empty() : Optional.of(player.getLanguage());
+    }
+
+    @Override
+    public Optional<String> getPlayerName(UUID playerUuid) {
+        ServerPlayer player = server.getPlayerList().getPlayer(playerUuid);
+        if (player != null) {
+            return Optional.of(player.getGameProfile().getName());
+        }
+        return Objects.requireNonNull(server.getProfileCache()).get(playerUuid).map(GameProfile::getName);
+    }
+
+    @Override
+    public List<String> getOnlinePlayerNames() {
+        return server.getPlayerList().getPlayers().stream()
+            .map(player -> player.getGameProfile().getName())
+            .toList();
+    }
+
+    @Override
+    public List<String> getWhitelistedPlayerNames() {
+        UserWhiteList whitelist = server.getPlayerList().getWhiteList();
+        return List.of(whitelist.getUserList());
     }
 
     private GameProfile getGameProfile(UUID playerUuid) {

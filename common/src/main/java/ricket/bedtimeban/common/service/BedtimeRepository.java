@@ -8,7 +8,10 @@ import ricket.bedtimeban.core.persistence.BedtimeState;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -49,6 +52,32 @@ public final class BedtimeRepository {
     public synchronized void putLocale(PlayerLocaleRecord localeRecord) throws IOException {
         locales.put(localeRecord.playerUuid(), localeRecord);
         save();
+    }
+
+    public Optional<UUID> findKnownPlayerUuidByName(String name) {
+        if (name == null || name.isBlank()) {
+            return Optional.empty();
+        }
+
+        String target = name.trim();
+        return locales.values().stream()
+            .filter(record -> record.lastKnownName() != null && record.lastKnownName().equalsIgnoreCase(target))
+            .map(PlayerLocaleRecord::playerUuid)
+            .findFirst();
+    }
+
+    public boolean isKnownPlayerUuid(UUID playerUuid) {
+        return locales.containsKey(playerUuid) || timezones.containsKey(playerUuid) || scheduledBans.containsKey(playerUuid);
+    }
+
+    public Set<String> getKnownPlayerNames() {
+        Set<String> names = new LinkedHashSet<>();
+        for (PlayerLocaleRecord record : locales.values()) {
+            if (record.lastKnownName() != null && !record.lastKnownName().isBlank()) {
+                names.add(record.lastKnownName());
+            }
+        }
+        return Set.copyOf(names);
     }
 
     public ScheduledBanRecord getScheduledBan(UUID playerUuid) {

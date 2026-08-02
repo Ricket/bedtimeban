@@ -44,6 +44,14 @@ public final class BedtimeDomainService {
     }
 
     public ScheduleBedtimeResult scheduleOrUpdateBan(UUID playerUuid, ZoneId zoneId, LocalTime bedtime, ScheduledBanRecord existing) {
+        return scheduleOrUpdateBan(playerUuid, zoneId, bedtime, existing, false);
+    }
+
+    public ScheduleBedtimeResult scheduleOrAdminUpdateBan(UUID playerUuid, ZoneId zoneId, LocalTime bedtime, ScheduledBanRecord existing) {
+        return scheduleOrUpdateBan(playerUuid, zoneId, bedtime, existing, true);
+    }
+
+    private ScheduleBedtimeResult scheduleOrUpdateBan(UUID playerUuid, ZoneId zoneId, LocalTime bedtime, ScheduledBanRecord existing, boolean adminOverride) {
         ZonedDateTime scheduled = scheduleCalculator.calculate(bedtime, zoneId);
         Instant scheduledInstant = scheduled.toInstant();
         if (existing == null) {
@@ -55,7 +63,7 @@ public final class BedtimeDomainService {
         }
 
         if (existing.start() == null) {
-            return new ScheduleBedtimeResult(ScheduleBedtimeStatus.REJECTED, existing, null);
+            return new ScheduleBedtimeResult(ScheduleBedtimeStatus.REJECTED_ACTIVE, existing, null);
         }
 
         int comparison = scheduledInstant.compareTo(existing.start());
@@ -63,12 +71,16 @@ public final class BedtimeDomainService {
             return new ScheduleBedtimeResult(ScheduleBedtimeStatus.UNCHANGED, existing, scheduled);
         }
 
-        if (comparison > 0 || !scheduledInstant.isAfter(Instant.now(clock))) {
-            return new ScheduleBedtimeResult(ScheduleBedtimeStatus.REJECTED, existing, null);
+        if (!scheduledInstant.isAfter(Instant.now(clock))) {
+            return new ScheduleBedtimeResult(ScheduleBedtimeStatus.REJECTED_PAST, existing, null);
+        }
+
+        if (comparison > 0 && !adminOverride) {
+            return new ScheduleBedtimeResult(ScheduleBedtimeStatus.REJECTED_LATER_FOR_PLAYER, existing, null);
         }
 
         return new ScheduleBedtimeResult(
-            ScheduleBedtimeStatus.UPDATED_EARLIER,
+            adminOverride ? ScheduleBedtimeStatus.UPDATED_BY_ADMIN : ScheduleBedtimeStatus.UPDATED_EARLIER,
             scheduleBan(playerUuid, scheduled),
             scheduled
         );
@@ -143,8 +155,11 @@ public final class BedtimeDomainService {
     public enum ScheduleBedtimeStatus {
         CREATED,
         UPDATED_EARLIER,
+        UPDATED_BY_ADMIN,
         UNCHANGED,
-        REJECTED
+        REJECTED_LATER_FOR_PLAYER,
+        REJECTED_PAST,
+        REJECTED_ACTIVE
     }
 
     public enum BedtimeRelativeDay {

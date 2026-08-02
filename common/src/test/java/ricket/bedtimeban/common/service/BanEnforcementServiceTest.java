@@ -14,6 +14,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -197,6 +198,26 @@ class BanEnforcementServiceTest {
         @Override
         public Optional<String> getPlayerLocale(UUID playerUuid) {
             return Optional.of("en_us");
+        }
+
+        @Override
+        public Optional<String> getPlayerName(UUID playerUuid) {
+            return Optional.of("Player");
+        }
+
+        @Override
+        public List<String> getOnlinePlayerNames() {
+            return List.of();
+        }
+
+        @Override
+        public List<String> getWhitelistedPlayerNames() {
+            return List.of();
+        }
+
+        @Override
+        public Optional<UUID> resolveOnlinePlayerUuid(String username) {
+            return Optional.empty();
         }
     }
 }
