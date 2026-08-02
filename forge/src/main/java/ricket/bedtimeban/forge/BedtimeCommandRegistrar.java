@@ -6,6 +6,7 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
+import net.minecraft.commands.CommandSource;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
@@ -384,13 +385,14 @@ public final class BedtimeCommandRegistrar {
     }
 
     private static Field findCommandSourceField() {
-        try {
-            Field field = CommandSourceStack.class.getDeclaredField("source");
-            field.setAccessible(true);
-            return field;
-        } catch (ReflectiveOperationException e) {
-            return null;
+        // Field names are obfuscated in production jars, but the CommandSource type is stable.
+        for (Field field : CommandSourceStack.class.getDeclaredFields()) {
+            if (field.getType() == CommandSource.class) {
+                field.setAccessible(true);
+                return field;
+            }
         }
+        return null;
     }
 
     private String sourceLocale(CommandSourceStack source) {
