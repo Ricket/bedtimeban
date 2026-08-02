@@ -2,13 +2,18 @@ package ricket.bedtimeban.forge;
 
 import com.mojang.authlib.GameProfile;
 import net.minecraft.network.chat.Component;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.server.players.PlayerList;
 import net.minecraft.server.players.UserBanList;
 import net.minecraft.server.players.UserBanListEntry;
 import net.minecraft.server.players.UserWhiteList;
 import ricket.bedtimeban.common.service.BedtimeServerAccess;
+import ricket.bedtimeban.common.service.SoundPlaybackResult;
 
 import java.time.Instant;
 import java.util.Date;
@@ -63,6 +68,26 @@ public final class ServerBanAccess implements BedtimeServerAccess {
         if (player != null) {
             player.sendSystemMessage(Component.literal(message));
         }
+    }
+
+    @Override
+    public SoundPlaybackResult playSound(UUID playerUuid, String soundName, float volume, float pitch) {
+        ServerPlayer player = server.getPlayerList().getPlayer(playerUuid);
+        if (player == null) {
+            return SoundPlaybackResult.PLAYER_UNAVAILABLE;
+        }
+
+        ResourceLocation soundId = ResourceLocation.tryParse(soundName);
+        if (soundId == null) {
+            return SoundPlaybackResult.UNKNOWN_SOUND;
+        }
+        Optional<SoundEvent> sound = BuiltInRegistries.SOUND_EVENT.getOptional(soundId);
+        if (sound.isEmpty()) {
+            return SoundPlaybackResult.UNKNOWN_SOUND;
+        }
+
+        player.playNotifySound(sound.get(), SoundSource.MASTER, volume, pitch);
+        return SoundPlaybackResult.PLAYED;
     }
 
     @Override

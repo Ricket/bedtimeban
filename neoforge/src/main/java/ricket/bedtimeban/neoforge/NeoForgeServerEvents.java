@@ -7,11 +7,23 @@ import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.server.ServerAboutToStartEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
 import ricket.bedtimeban.common.BedtimeBanCommon;
+import ricket.bedtimeban.common.service.BedtimeBanLogger;
 
 import java.nio.file.Path;
 
 public final class NeoForgeServerEvents {
     private static final org.slf4j.Logger LOGGER = LogUtils.getLogger();
+    private static final BedtimeBanLogger BEDTIME_LOGGER = new BedtimeBanLogger() {
+        @Override
+        public void warn(String message) {
+            LOGGER.warn(message);
+        }
+
+        @Override
+        public void error(String message) {
+            LOGGER.error(message);
+        }
+    };
 
     private final BedtimeBanCommon common;
     private final BedtimeCommandRegistrar commandRegistrar;
@@ -34,7 +46,7 @@ public final class NeoForgeServerEvents {
 
     @SubscribeEvent
     public void onServerTick(ServerTickEvent.Post event) {
-        common.tick(new ServerBanAccess(event.getServer()), LOGGER::error);
+        common.tick(new ServerBanAccess(event.getServer()), BEDTIME_LOGGER);
     }
 
     @SubscribeEvent

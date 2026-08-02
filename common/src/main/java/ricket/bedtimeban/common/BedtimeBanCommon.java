@@ -1,8 +1,10 @@
 package ricket.bedtimeban.common;
 
 import ricket.bedtimeban.common.localization.BedtimeTranslator;
+import ricket.bedtimeban.common.config.WarningSoundConfig;
 import ricket.bedtimeban.common.persistence.BedtimeStateStore;
 import ricket.bedtimeban.common.service.BanEnforcementService;
+import ricket.bedtimeban.common.service.BedtimeBanLogger;
 import ricket.bedtimeban.common.service.BedtimeMessagingService;
 import ricket.bedtimeban.common.service.BedtimeRepository;
 import ricket.bedtimeban.common.service.BedtimeServerAccess;
@@ -14,14 +16,21 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.util.UUID;
-import java.util.function.Consumer;
 
 public final class BedtimeBanCommon {
-    private final BedtimeDomainService domainService = new BedtimeDomainService(Clock.systemUTC());
-    private final BedtimeRepository repository = new BedtimeRepository(new BedtimeStateStore(new BedtimeStateCodec()));
-    private final BedtimeMessagingService messagingService = new BedtimeMessagingService(repository, domainService, new BedtimeTranslator());
-    private final BanEnforcementService enforcementService = new BanEnforcementService(repository, domainService, messagingService, Clock.systemUTC());
-    private final LoginReminderService loginReminderService = new LoginReminderService(messagingService);
+    private final BedtimeDomainService domainService;
+    private final BedtimeRepository repository;
+    private final BedtimeMessagingService messagingService;
+    private final BanEnforcementService enforcementService;
+    private final LoginReminderService loginReminderService;
+
+    public BedtimeBanCommon(WarningSoundConfig warningSoundConfig) {
+        domainService = new BedtimeDomainService(Clock.systemUTC());
+        repository = new BedtimeRepository(new BedtimeStateStore(new BedtimeStateCodec()));
+        messagingService = new BedtimeMessagingService(repository, domainService, new BedtimeTranslator());
+        enforcementService = new BanEnforcementService(repository, domainService, messagingService, warningSoundConfig, Clock.systemUTC());
+        loginReminderService = new LoginReminderService(messagingService);
+    }
 
     public BedtimeRepository repository() {
         return repository;
@@ -43,7 +52,7 @@ public final class BedtimeBanCommon {
         }
     }
 
-    public void tick(BedtimeServerAccess access, Consumer<String> logger) {
+    public void tick(BedtimeServerAccess access, BedtimeBanLogger logger) {
         enforcementService.tick(access, logger);
     }
 
