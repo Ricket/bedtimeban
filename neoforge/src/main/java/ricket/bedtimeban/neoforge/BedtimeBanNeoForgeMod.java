@@ -9,13 +9,13 @@ import ricket.bedtimeban.common.config.WarningSoundConfig;
 
 @Mod(BedtimeBanNeoForgeMod.MOD_ID)
 public final class BedtimeBanNeoForgeMod {
-    public static final String MOD_ID = "bedtimeban";
+  public static final String MOD_ID = "bedtimeban";
 
-    public BedtimeBanNeoForgeMod(ModContainer container) {
-        NeoForgeWarningSoundConfig config = new NeoForgeWarningSoundConfig();
-        container.registerConfig(ModConfig.Type.SERVER, config.spec(), WarningSoundConfig.FILE_NAME);
-        BedtimeBanCommon common = new BedtimeBanCommon(config.values());
-        NeoForgeServerEvents events = new NeoForgeServerEvents(common);
-        NeoForge.EVENT_BUS.register(events);
-    }
+  public BedtimeBanNeoForgeMod(ModContainer container) {
+    NeoForgeWarningSoundConfig config = new NeoForgeWarningSoundConfig();
+    container.registerConfig(ModConfig.Type.SERVER, config.spec(), WarningSoundConfig.FILE_NAME);
+    BedtimeBanCommon common = new BedtimeBanCommon(config.values());
+    NeoForgeServerEvents events = new NeoForgeServerEvents(common);
+    NeoForge.EVENT_BUS.register(events);
+  }
 }

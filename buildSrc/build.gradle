@@ -9,6 +9,6 @@ repositories {
 }
 
 dependencies {
+    implementation 'com.diffplug.spotless:com.diffplug.spotless.gradle.plugin:8.9.0'
     implementation 'net.neoforged.gradle.userdev:net.neoforged.gradle.userdev.gradle.plugin:7.1.38'
 }
-

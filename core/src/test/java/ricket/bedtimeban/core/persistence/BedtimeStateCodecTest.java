@@ -1,38 +1,45 @@
 package ricket.bedtimeban.core.persistence;
 
-import org.junit.jupiter.api.Test;
-import ricket.bedtimeban.core.model.PlayerLocaleRecord;
-import ricket.bedtimeban.core.model.PlayerTimezoneRecord;
-import ricket.bedtimeban.core.model.ScheduledBanRecord;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.Map;
 import java.util.UUID;
-
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import org.junit.jupiter.api.Test;
+import ricket.bedtimeban.core.model.PlayerLocaleRecord;
+import ricket.bedtimeban.core.model.PlayerTimezoneRecord;
+import ricket.bedtimeban.core.model.ScheduledBanRecord;
 
 class BedtimeStateCodecTest {
-    @Test
-    void roundTripsState() {
-        UUID userId = UUID.randomUUID();
-        BedtimeStateCodec codec = new BedtimeStateCodec();
-        BedtimeState state = new BedtimeState(
+  @Test
+  void roundTripsState() {
+    UUID userId = UUID.randomUUID();
+    BedtimeStateCodec codec = new BedtimeStateCodec();
+    BedtimeState state =
+        new BedtimeState(
             Map.of(userId, new PlayerTimezoneRecord(userId, ZoneId.of("America/Chicago"))),
             Map.of(userId, new PlayerLocaleRecord(userId, "en_us", "Ricket")),
-            Map.of(userId, new ScheduledBanRecord(userId, Instant.parse("2026-06-19T22:30:00Z"), Instant.parse("2026-06-20T06:30:00Z"), "Bedtime", 1))
-        );
+            Map.of(
+                userId,
+                new ScheduledBanRecord(
+                    userId,
+                    Instant.parse("2026-06-19T22:30:00Z"),
+                    Instant.parse("2026-06-20T06:30:00Z"),
+                    "Bedtime",
+                    1)));
 
-        BedtimeState decoded = codec.decode(codec.encode(state));
+    BedtimeState decoded = codec.decode(codec.encode(state));
 
-        assertEquals(state, decoded);
-    }
+    assertEquals(state, decoded);
+  }
 
-    @Test
-    void skipsMalformedEntries() {
-        BedtimeStateCodec codec = new BedtimeStateCodec();
-        String json = """
+  @Test
+  void skipsMalformedEntries() {
+    BedtimeStateCodec codec = new BedtimeStateCodec();
+    String json =
+        """
             {
               "timezones": [
                 {"playerUuid": "11111111-1111-1111-1111-111111111111", "zoneId": "UTC"},
@@ -45,17 +52,19 @@ class BedtimeStateCodecTest {
             }
             """;
 
-        BedtimeState decoded = codec.decode(json);
+    BedtimeState decoded = codec.decode(json);
 
-        assertEquals(1, decoded.timezones().size());
-        assertEquals(1, decoded.scheduledBans().size());
-        assertTrue(decoded.timezones().containsKey(UUID.fromString("11111111-1111-1111-1111-111111111111")));
-    }
+    assertEquals(1, decoded.timezones().size());
+    assertEquals(1, decoded.scheduledBans().size());
+    assertTrue(
+        decoded.timezones().containsKey(UUID.fromString("11111111-1111-1111-1111-111111111111")));
+  }
 
-    @Test
-    void decodesLegacyLocaleEntriesWithoutPlayerName() {
-        BedtimeStateCodec codec = new BedtimeStateCodec();
-        String json = """
+  @Test
+  void decodesLegacyLocaleEntriesWithoutPlayerName() {
+    BedtimeStateCodec codec = new BedtimeStateCodec();
+    String json =
+        """
             {
               "locales": [
                 {"playerUuid": "11111111-1111-1111-1111-111111111111", "locale": "en_us"}
@@ -63,9 +72,16 @@ class BedtimeStateCodecTest {
             }
             """;
 
-        BedtimeState decoded = codec.decode(json);
+    BedtimeState decoded = codec.decode(json);
 
-        assertEquals("en_us", decoded.locales().get(UUID.fromString("11111111-1111-1111-1111-111111111111")).locale());
-        assertEquals(null, decoded.locales().get(UUID.fromString("11111111-1111-1111-1111-111111111111")).lastKnownName());
-    }
+    assertEquals(
+        "en_us",
+        decoded.locales().get(UUID.fromString("11111111-1111-1111-1111-111111111111")).locale());
+    assertEquals(
+        null,
+        decoded
+            .locales()
+            .get(UUID.fromString("11111111-1111-1111-1111-111111111111"))
+            .lastKnownName());
+  }
 }

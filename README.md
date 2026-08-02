@@ -41,6 +41,24 @@ Run a development server:
 ./gradlew -PmcVer=1.20.1 :forge:runServer
 ```
 
+## Formatting
+
+Java formatting is enforced with Spotless and google-java-format. Run the formatter with JDK 21, regardless of the Minecraft target:
+
+```bash
+./gradlew spotlessApply
+```
+
+Check formatting without changing files:
+
+```bash
+./gradlew spotlessCheck
+```
+
+These Gradle tasks are the source of truth for formatting, regardless of IDE settings.
+
+A normal local `build` or `test` does not run Spotless. Run `spotlessCheck` explicitly before pushing; CI enforces it in a separate JDK 21 formatting job so the Java 17 Forge build remains compatible.
+
 ## CI And Releases
 
 GitHub Actions validates all supported targets on every pull request to `master` and every push to `master`.
