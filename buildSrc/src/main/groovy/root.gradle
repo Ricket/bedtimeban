@@ -21,7 +21,8 @@ spotless {
             'core/src/**/*.java',
             'common/src/**/*.java',
             'forge/src/**/*.java',
-            'neoforge/src/**/*.java'
+            'neoforge/src/**/*.java',
+            'neoforge26/src/**/*.java'
         )
         googleJavaFormat('1.35.0')
     }

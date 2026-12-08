@@ -1,0 +1,7 @@
+plugins {
+    id 'loader-neoforge'
+}
+
+sourceSets.main.java.srcDir('../neoforge/src/main/java')
+sourceSets.main.resources.srcDir('../neoforge/src/main/resources')
+sourceSets.main.resources.exclude('pack.mcmeta')

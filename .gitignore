@@ -4,7 +4,14 @@
 /buildSrc/.gradle/
 /forge/.gradle/
 /neoforge/.gradle/
+/neoforge26/.gradle/
 /run/
 /run-*/
 /forge/run/
 /neoforge/run/
+/neoforge26/run/
+
+# Local Minecraft integration-test inputs and defensive bind-mount runtime data.
+/test-servers/mods/**/*.jar
+/test-servers/runtime/
+/test-servers/.env

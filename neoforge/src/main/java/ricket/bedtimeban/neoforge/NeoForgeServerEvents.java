@@ -2,6 +2,7 @@ package ricket.bedtimeban.neoforge;
 
 import com.mojang.logging.LogUtils;
 import java.nio.file.Path;
+import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
@@ -58,9 +59,8 @@ public final class NeoForgeServerEvents {
 
   @SubscribeEvent
   public void onPlayerLogin(PlayerEvent.PlayerLoggedInEvent event) {
-    if (event.getEntity().getServer() != null) {
-      common.onPlayerLogin(
-          new ServerBanAccess(event.getEntity().getServer()), event.getEntity().getUUID());
+    if (event.getEntity() instanceof ServerPlayer player) {
+      common.onPlayerLogin(new ServerBanAccess(player.level().getServer()), player.getUUID());
     }
   }
 }
