@@ -15,5 +15,4 @@ fi
 exec "${SCRIPT_DIR}/test-bedtimeban-common.sh" \
   "1.20.1" \
   "forge" \
-  "${SCRIPT_DIR}/../../server-1.20.1-forge" \
   "17"

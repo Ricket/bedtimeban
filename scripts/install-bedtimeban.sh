@@ -4,7 +4,8 @@ set -euo pipefail
 
 REPO="Ricket/bedtimeban"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+# shellcheck source=test-server-common.sh
+source "${SCRIPT_DIR}/test-server-common.sh"
 TMP_DIR=""
 MODE=""
 REF=""
@@ -13,12 +14,12 @@ TARGETS=()
 usage() {
   cat <<'EOF'
 Usage:
-  ./scripts/install-bedtimeban.sh pr <pr-number> [--target 1.20.1|1.21.1]
-  ./scripts/install-bedtimeban.sh run <run-id> [--target 1.20.1|1.21.1]
-  ./scripts/install-bedtimeban.sh release <tag> [--target 1.20.1|1.21.1]
+  ./scripts/install-bedtimeban.sh pr <pr-number> [--target 1.20.1|1.21.1|26.1.2]
+  ./scripts/install-bedtimeban.sh run <run-id> [--target 1.20.1|1.21.1|26.1.2]
+  ./scripts/install-bedtimeban.sh release <tag> [--target 1.20.1|1.21.1|26.1.2]
 
-Installs Bedtime Ban jars from GitHub into the local test server mod directories.
-Without --target, both supported targets are installed.
+Stages Bedtime Ban jars from GitHub for the project-local test servers.
+Without --target, stages jars for all supported targets present in the build.
 PR mode uses the newest successful CI run for the PR head commit.
 Run mode downloads artifacts from the specified GitHub Actions run.
 EOF
@@ -43,47 +44,35 @@ check_gh_auth() {
   gh auth status >/dev/null 2>&1 || fail "GitHub CLI is not authenticated. Run: gh auth login"
 }
 
-target_server_dir() {
+target_asset_suffix() {
   case "$1" in
-    1.20.1) echo "${ROOT_DIR}/../server-1.20.1-forge/data/mods" ;;
-    1.21.1) echo "${ROOT_DIR}/../server-1.21.1-neoforge/data/mods" ;;
+    1.20.1) echo "mc1.20.1-forge" ;;
+    1.21.1) echo "mc1.21.1-neoforge" ;;
+    26.1.2) echo "mc26.1.2-neoforge" ;;
     *) fail "Unsupported target: $1" ;;
   esac
 }
 
 ci_artifact_name() {
-  case "$1" in
-    1.20.1) echo "bedtimeban-ci-mc1.20.1-forge" ;;
-    1.21.1) echo "bedtimeban-ci-mc1.21.1-neoforge" ;;
-    *) fail "Unsupported target: $1" ;;
-  esac
+  local suffix
+  suffix="$(target_asset_suffix "$1")" || return
+  echo "bedtimeban-ci-${suffix}"
 }
 
 release_asset_name() {
   local target="$1"
   local tag="$2"
   local version="${tag#v}"
+  local suffix
 
-  case "${target}" in
-    1.20.1) echo "bedtimeban-v${version}-mc1.20.1-forge.jar" ;;
-    1.21.1) echo "bedtimeban-v${version}-mc1.21.1-neoforge.jar" ;;
-    *) fail "Unsupported target: ${target}" ;;
-  esac
+  suffix="$(target_asset_suffix "${target}")" || return
+  echo "bedtimeban-v${version}-${suffix}.jar"
 }
 
 install_jar() {
   local target="$1"
   local jar_path="$2"
-  local mods_dir
-
-  mods_dir="$(target_server_dir "${target}")"
-  [[ -d "${mods_dir}" ]] || fail "Missing target mods directory: ${mods_dir}"
-  [[ -f "${jar_path}" ]] || fail "Jar not found: ${jar_path}"
-
-  find "${mods_dir}" -maxdepth 1 -type f -name 'bedtimeban*.jar' -delete
-  cp "${jar_path}" "${mods_dir}/"
-
-  echo "Installed ${target}: ${jar_path##*/} -> ${mods_dir}"
+  test_server_stage_jar "${target}" "${jar_path}"
 }
 
 find_downloaded_pr_jar() {
@@ -179,15 +168,6 @@ download_release_assets() {
   gh release download "${tag}" --repo "${REPO}" --dir "${TMP_DIR}/release" "${patterns[@]}" >/dev/null
 }
 
-find_downloaded_release_jar() {
-  local target="$1"
-  local tag="$2"
-  local jar_path="${TMP_DIR}/release/$(release_asset_name "${target}" "${tag}")"
-
-  [[ -f "${jar_path}" ]] || fail "Downloaded release asset not found: ${jar_path}"
-  echo "${jar_path}"
-}
-
 parse_args() {
   [[ $# -ge 2 ]] || {
     usage
@@ -198,16 +178,14 @@ parse_args() {
   REF="$2"
   shift 2
 
-  TARGETS=("1.20.1" "1.21.1")
+  TARGETS=("${TEST_SERVER_TARGETS[@]}")
 
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --target)
         [[ $# -ge 2 ]] || fail "Missing value for --target"
-        case "$2" in
-          1.20.1|1.21.1) TARGETS=("$2") ;;
-          *) fail "Unsupported target: $2" ;;
-        esac
+        target_asset_suffix "$2" >/dev/null
+        TARGETS=("$2")
         shift 2
         ;;
       -h|--help)
@@ -268,9 +246,18 @@ main() {
     release)
       download_release_assets "${REF}" "${TARGETS[@]}"
       for target in "${TARGETS[@]}"; do
-        jar_path="$(find_downloaded_release_jar "${target}" "${REF}")"
+        jar_path="${TMP_DIR}/release/$(release_asset_name "${target}" "${REF}")"
+        if [[ ! -f "${jar_path}" ]]; then
+          if (( ${#TARGETS[@]} == 1 )); then
+            fail "Downloaded release asset not found: ${jar_path}"
+          fi
+          echo "Skipping ${target}: release asset ${jar_path##*/} is not available in ${REF}"
+          continue
+        fi
         install_jar "${target}" "${jar_path}"
+        installed_count=$((installed_count + 1))
       done
+      (( installed_count > 0 )) || fail "No requested release assets were ready to install from ${REF}"
       ;;
   esac
 }

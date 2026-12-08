@@ -15,5 +15,4 @@ fi
 exec "${SCRIPT_DIR}/test-bedtimeban-common.sh" \
   "1.21.1" \
   "neoforge" \
-  "${SCRIPT_DIR}/../../server-1.21.1-neoforge" \
   "21"

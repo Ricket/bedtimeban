@@ -2,3 +2,4 @@ plugins {
     id 'loader-neoforge'
 }
 
+sourceSets.main.java.srcDir('src/1.21.1/java')
