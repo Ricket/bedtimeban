@@ -6,8 +6,11 @@ Note this mod **only works on a server**; it is not for single player. And you o
 
 The currently supported targets are:
 
+- Minecraft `26.1.2`, Loader `NeoForge 26.1.2.130`, Java `25`
 - Minecraft `1.21.1`, Loader `NeoForge`, Java `21`
 - Minecraft `1.20.1`, Loader `Forge`, Java `17`
+
+Minecraft 26.1.2 pauses an empty dedicated server by default. Bedtime Ban checks schedules when server ticks resume. To keep processing bans while the server is empty, set `pause-when-empty-seconds=0` in `server.properties`.
 
 ## Workspace Layout
 
@@ -16,18 +19,20 @@ bedtimeban/
   core/         Pure Java domain logic and persistence codec
   common/       Shared server logic for the active Minecraft version
   forge/        Forge bootstrap, commands, and server integration for 1.20.1
-  neoforge/     NeoForge bootstrap, commands, and server integration
+  neoforge/     Shared NeoForge bootstrap and commands, plus the 1.21.1 adapter
+  neoforge26/   NeoForge 26.1.2 build and server adapter
   buildSrc/     Shared Gradle conventions
   versionProperties/
 ```
 
-The build selects one configured target at a time with `-PmcVer=...`. The current configured targets are `1.21.1` and `1.20.1`.
+The build selects one configured target at a time with `-PmcVer=...`. Use `gradlew26` with JDK 25 for `26.1.2`, and `gradlew` with the target's JDK for `1.21.1` and `1.20.1`.
 
 ## Build
 
 From the repository root:
 
 ```bash
+./gradlew26 -PmcVer=26.1.2 test build
 ./gradlew -PmcVer=1.21.1 test
 ./gradlew -PmcVer=1.21.1 build
 ./gradlew -PmcVer=1.20.1 test
@@ -37,15 +42,9 @@ From the repository root:
 Run a development server:
 
 ```bash
+./gradlew26 -PmcVer=26.1.2 :neoforge26:runServer
 ./gradlew -PmcVer=1.21.1 :neoforge:runServer
 ./gradlew -PmcVer=1.20.1 :forge:runServer
-```
-
-The repository also has interactive end-to-end test wrappers for both supported versions. Run both before release, stopping the first local server before starting the second because they publish the same port:
-
-```bash
-./scripts/test-bedtimeban-1.20.1.sh
-./scripts/test-bedtimeban-1.21.1.sh
 ```
 
 ## Formatting
@@ -72,6 +71,7 @@ GitHub Actions validates all supported targets on every pull request to `master`
 
 - `1.20.1` Forge builds on Java `17`
 - `1.21.1` NeoForge builds on Java `21`
+- `26.1.2` NeoForge builds on Java `25`
 
 Each CI run uploads temporary workflow artifacts containing the built loader jar for each target. These are useful for validation, but they are not the permanent public download location.
 
@@ -82,19 +82,64 @@ git tag v2.0.0
 git push origin v2.0.0
 ```
 
-That tag builds both targets and publishes:
+That tag builds all supported targets and publishes:
 
 - `bedtimeban-v2.0.0-mc1.20.1-forge.jar`
 - `bedtimeban-v2.0.0-mc1.21.1-neoforge.jar`
+- `bedtimeban-v2.0.0-mc26.1.2-neoforge.jar`
 
 Release builds inject the version with `-PreleaseVersion=...`, so development stays on `2.0.0-SNAPSHOT` while release jars and embedded mod metadata use the tagged version.
 
-## Install Into Local Test Servers
+## Project-Local Test Servers
 
-The repository includes a helper for pulling built jars from GitHub and installing them into the local Docker test server directories:
+Disposable Forge and NeoForge test servers are declared in `test-servers/compose.yaml`. Every Minecraft service is assigned a Compose profile, so a bare Compose `up` starts no server. All targets use port `25565` and are intended to run one at a time.
 
-- `../server-1.20.1-forge/data/mods`
-- `../server-1.21.1-neoforge/data/mods`
+The server data lives in disposable named volumes. Built or downloaded Bedtime Ban jars are staged under the ignored `test-servers/mods/` directories and synchronized into the selected server at startup. Worlds, loader libraries, logs, player caches, bans, and other runtime data are not stored in Git.
+
+From the `dev` distrobox, install the Podman Compose provider once:
+
+```bash
+sudo dnf install podman-compose
+```
+
+The lifecycle scripts invoke `podman-compose` directly inside the distrobox, where it uses Distrobox's host-Podman forwarding command. They also support a native `podman compose` provider or Docker Compose on other systems.
+
+Check the local setup without starting a server:
+
+```bash
+./scripts/test-server.sh doctor
+```
+
+Manage a server explicitly:
+
+```bash
+./scripts/test-server.sh up 1.21.1
+./scripts/test-server.sh status 1.21.1
+./scripts/test-server.sh logs 1.21.1
+./scripts/test-server.sh down 1.21.1
+```
+
+Delete one target's disposable server data and rebuild it from scratch:
+
+```bash
+./scripts/test-server.sh clean 1.21.1
+```
+
+The interactive test scripts build the mod, stage it, provision the selected server, and guide the remaining client-visible checks:
+
+```bash
+./scripts/test-bedtimeban-1.20.1.sh
+./scripts/test-bedtimeban-1.21.1.sh
+./scripts/test-bedtimeban-26.1.2.sh
+```
+
+Run the three wrappers separately before release. Stop each server before starting the next because they share a port.
+
+They default to player `Ricket` and timezone `America/Chicago`. Override those with `BEDTIMEBAN_TEST_PLAYER` and `BEDTIMEBAN_TEST_ZONE`. Set `BEDTIMEBAN_CONTAINER_ENGINE=podman` or `docker` to bypass automatic engine selection.
+
+## Install CI Artifacts Into Local Test Servers
+
+The repository includes a helper for pulling built jars from GitHub and staging them for the project-local test servers.
 
 Prerequisite:
 
@@ -102,7 +147,7 @@ Prerequisite:
 gh auth login
 ```
 
-Install the latest successful CI artifacts for a pull request into both local test servers:
+Stage the available jars from the latest successful CI run for a pull request:
 
 ```bash
 ./scripts/install-bedtimeban.sh pr 3
@@ -114,7 +159,7 @@ Install only one target from a pull request:
 ./scripts/install-bedtimeban.sh pr 3 --target 1.21.1
 ```
 
-Install a tagged GitHub Release into both local test servers:
+Stage the available jars from a tagged GitHub Release:
 
 ```bash
 ./scripts/install-bedtimeban.sh release v2.0.0-rc1
@@ -131,8 +176,8 @@ Notes:
 - Pull request installs use `gh` to download the CI workflow artifacts. GitHub expands those artifacts into directories, and the script installs the jar found inside each one.
 - Pull request installs now try each requested target independently. If one matrix artifact has not been uploaded yet, the script prints a skip message for that target and still installs any target that is already ready.
 - When no requested PR artifacts are ready yet, the script exits non-zero after printing the skip messages.
-- Release installs use `gh` to download the release jar assets directly.
-- Before installing, the script removes existing `bedtimeban*.jar` files from the target `data/mods` directory so only the newly installed jar remains.
+- Release installs use `gh` to download the release jar assets directly. With no explicit target, the installer skips missing assets so older releases can still be staged.
+- Before staging, the script removes existing `bedtimeban*.jar` files from the target's ignored mod directory so only the newly installed jar remains. Restart the selected test server to synchronize it.
 
 ## Current Behavior
 

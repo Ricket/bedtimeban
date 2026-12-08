@@ -45,11 +45,18 @@ jobs:
           - mcVer: 1.20.1
             module: forge
             java: '17'
+            gradlew: gradlew
             artifact_label: mc1.20.1-forge
           - mcVer: 1.21.1
             module: neoforge
             java: '21'
+            gradlew: gradlew
             artifact_label: mc1.21.1-neoforge
+          - mcVer: 26.1.2
+            module: neoforge26
+            java: '25'
+            gradlew: gradlew26
+            artifact_label: mc26.1.2-neoforge
 
     steps:
       - name: Check out repository
@@ -63,7 +70,7 @@ jobs:
           cache: gradle
 
       - name: Build and test
-        run: ./gradlew -PmcVer=${{ matrix.mcVer }} test build
+        run: ./${{ matrix.gradlew }} -PmcVer=${{ matrix.mcVer }} test build
 
       - name: Upload loader jar
         uses: actions/upload-artifact@v4

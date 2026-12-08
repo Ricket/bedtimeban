@@ -640,4 +640,4 @@ The following scenarios should all behave as described:
 25. Console/RCON can change a known or online target's duration, while in-game operators cannot use the targeted form.
 26. Changing the stored duration during an active ban leaves that ban's expiry unchanged and affects the next bedtime instead.
 27. A state file written before duration support loads successfully and gives players the 8-hour default.
-28. All duration commands and scheduling confirmations behave equivalently on Forge 1.20.1 and NeoForge 1.21.1.
+28. All duration commands and scheduling confirmations behave equivalently on Forge 1.20.1, NeoForge 1.21.1, and NeoForge 26.1.2.

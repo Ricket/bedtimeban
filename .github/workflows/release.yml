@@ -32,11 +32,18 @@ jobs:
           - mcVer: 1.20.1
             module: forge
             java: '17'
+            gradlew: gradlew
             asset_suffix: mc1.20.1-forge
           - mcVer: 1.21.1
             module: neoforge
             java: '21'
+            gradlew: gradlew
             asset_suffix: mc1.21.1-neoforge
+          - mcVer: 26.1.2
+            module: neoforge26
+            java: '25'
+            gradlew: gradlew26
+            asset_suffix: mc26.1.2-neoforge
 
     steps:
       - name: Check out repository
@@ -65,7 +72,7 @@ jobs:
           echo "value=${release_version}" >> "${GITHUB_OUTPUT}"
 
       - name: Build release jar
-        run: ./gradlew -PmcVer=${{ matrix.mcVer }} -PreleaseVersion=${{ steps.release_version.outputs.value }} clean build
+        run: ./${{ matrix.gradlew }} -PmcVer=${{ matrix.mcVer }} -PreleaseVersion=${{ steps.release_version.outputs.value }} clean build
 
       - name: Normalize release asset name
         shell: bash
@@ -102,6 +109,7 @@ jobs:
           ls -1 release-assets
           test -f "release-assets/bedtimeban-v${{ needs.build-release-assets.outputs.release_version || '' }}-mc1.20.1-forge.jar"
           test -f "release-assets/bedtimeban-v${{ needs.build-release-assets.outputs.release_version || '' }}-mc1.21.1-neoforge.jar"
+          test -f "release-assets/bedtimeban-v${{ needs.build-release-assets.outputs.release_version || '' }}-mc26.1.2-neoforge.jar"
 
       - name: Publish release
         env:
@@ -113,6 +121,7 @@ jobs:
           gh release create "${tag_name}" \
             "release-assets/bedtimeban-v${release_version}-mc1.20.1-forge.jar" \
             "release-assets/bedtimeban-v${release_version}-mc1.21.1-neoforge.jar" \
+            "release-assets/bedtimeban-v${release_version}-mc26.1.2-neoforge.jar" \
             --repo "${GITHUB_REPOSITORY}" \
             --title "Bedtime Ban ${tag_name}" \
             --generate-notes

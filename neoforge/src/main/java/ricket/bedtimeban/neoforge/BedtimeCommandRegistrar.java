@@ -145,7 +145,7 @@ public final class BedtimeCommandRegistrar {
       if (player == null) {
         return 1;
       }
-      String locale = player.getLanguage();
+      String locale = player.clientInformation().language();
       Optional<String> reminder = messagingService.makeReminderMessage(player.getUUID(), locale);
       source.sendSystemMessage(
           Component.literal(
@@ -163,7 +163,7 @@ public final class BedtimeCommandRegistrar {
       if (player == null) {
         return 1;
       }
-      String locale = player.getLanguage();
+      String locale = player.clientInformation().language();
       PlayerTimezoneRecord timezone = repository.getTimezone(player.getUUID());
       if (timezone == null) {
         source.sendSystemMessage(
@@ -189,7 +189,7 @@ public final class BedtimeCommandRegistrar {
       if (player == null) {
         return 1;
       }
-      String locale = player.getLanguage();
+      String locale = player.clientInformation().language();
       if (repository.hasScheduledBan(player.getUUID())) {
         source.sendSystemMessage(
             Component.literal(
@@ -269,7 +269,7 @@ public final class BedtimeCommandRegistrar {
       if (player == null) {
         return 1;
       }
-      String locale = player.getLanguage();
+      String locale = player.clientInformation().language();
       Optional<LocalTime> bedtime = domainService.parseBedtime(userInputTime);
       if (bedtime.isEmpty()) {
         source.sendSystemMessage(
@@ -497,7 +497,7 @@ public final class BedtimeCommandRegistrar {
   }
 
   private boolean isServerAdminSource(CommandSourceStack source) {
-    if (source.getEntity() != null || !source.hasPermission(4)) {
+    if (source.getEntity() != null || !ServerBanAccess.hasOwnerPermission(source)) {
       return false;
     }
 
@@ -588,6 +588,8 @@ public final class BedtimeCommandRegistrar {
   }
 
   private String sourceLocale(CommandSourceStack source) {
-    return source.getEntity() instanceof ServerPlayer player ? player.getLanguage() : null;
+    return source.getEntity() instanceof ServerPlayer player
+        ? player.clientInformation().language()
+        : null;
   }
 }

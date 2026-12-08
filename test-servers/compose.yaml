@@ -1,0 +1,67 @@
+# Bedtime Ban disposable integration-test servers.
+#
+# Every service is profile-gated intentionally: a bare `compose up` must not
+# start Minecraft. Prefer scripts/test-server.sh or explicitly select a profile.
+
+x-minecraft-common: &minecraft-common
+  restart: "no"
+  tty: true
+  stdin_open: true
+  ports:
+    - "25565:25565"
+  environment: &minecraft-environment
+    EULA: "TRUE"
+    ENABLE_RCON: "TRUE"
+    MEMORY: "2G"
+    REMOVE_OLD_MODS: "TRUE"
+    REMOVE_OLD_MODS_DEPTH: "1"
+
+services:
+  mc-1-20-1-forge:
+    <<: *minecraft-common
+    profiles: [mc-1-20-1-forge]
+    image: docker.io/itzg/minecraft-server:java17
+    environment:
+      <<: *minecraft-environment
+      TYPE: FORGE
+      VERSION: "1.20.1"
+      FORGE_VERSION: "47.4.0"
+    volumes:
+      - mc-1-20-1-forge-data:/data
+      - ./mods/1.20.1:/mods:ro,Z
+
+  mc-1-21-1-neoforge:
+    <<: *minecraft-common
+    profiles: [mc-1-21-1-neoforge]
+    image: docker.io/itzg/minecraft-server:java21
+    environment:
+      <<: *minecraft-environment
+      TYPE: NEOFORGE
+      VERSION: "1.21.1"
+      NEOFORGE_VERSION: "21.1.228"
+    volumes:
+      - mc-1-21-1-neoforge-data:/data
+      - ./mods/1.21.1:/mods:ro,Z
+
+  mc-26-1-2-neoforge:
+    <<: *minecraft-common
+    profiles: [mc-26-1-2-neoforge]
+    image: docker.io/itzg/minecraft-server:java25
+    environment:
+      <<: *minecraft-environment
+      TYPE: NEOFORGE
+      VERSION: "26.1.2"
+      NEOFORGE_VERSION: "26.1.2.130"
+      # Let the offline warning test reach its threshold while the server is empty.
+      PAUSE_WHEN_EMPTY_SECONDS: "0"
+    volumes:
+      - mc-26-1-2-neoforge-data:/data
+      - ./mods/26.1.2:/mods:ro,Z
+
+volumes:
+  mc-1-20-1-forge-data:
+    name: bedtimeban-test-mc-1-20-1-forge-data
+  mc-1-21-1-neoforge-data:
+    name: bedtimeban-test-mc-1-21-1-neoforge-data
+  mc-26-1-2-neoforge-data:
+    name: bedtimeban-test-mc-26-1-2-neoforge-data

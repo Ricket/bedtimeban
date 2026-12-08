@@ -4,16 +4,17 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
+# shellcheck source=test-server-common.sh
+source "${SCRIPT_DIR}/test-server-common.sh"
 
-PLAYER_NAME="Ricket"
-TEST_ZONE="America/Chicago"
+PLAYER_NAME="${BEDTIMEBAN_TEST_PLAYER:-Ricket}"
+TEST_ZONE="${BEDTIMEBAN_TEST_ZONE:-America/Chicago}"
 UNKNOWN_UUID="00000000-0000-0000-0000-000000000001"
 
 MC_VERSION=""
 LOADER_PROJECT=""
-SERVER_DIR=""
+SERVER_SERVICE=""
 JAVA_VERSION=""
-STATE_FILE=""
 PLAYER_UUID=""
 SERVER_READY=false
 AUTO_PASSED=0
@@ -23,11 +24,12 @@ BAN_DURATION_HOURS=8
 
 usage() {
   cat <<'EOF'
-Usage: test-bedtimeban-common.sh <mc-version> <loader-project> <server-dir> <java-version>
+Usage: test-bedtimeban-common.sh <mc-version> <loader-project> <java-version>
 
 Internal shared harness used by:
   ./scripts/test-bedtimeban-1.20.1.sh
   ./scripts/test-bedtimeban-1.21.1.sh
+  ./scripts/test-bedtimeban-26.1.2.sh
 
 Run both version-specific wrappers separately before release. Stop the first test
 server before starting the other because both publish the same local port.
@@ -87,7 +89,7 @@ rcon() {
   local output status
 
   set +e
-  output="$(cd "${SERVER_DIR}" && docker compose exec -T minecraft rcon-cli "${command}" 2>&1)"
+  output="$(test_server_compose_target "${MC_VERSION}" exec -T "${SERVER_SERVICE}" rcon-cli "${command}" 2>&1)"
   status=$?
   set -e
   if (( status != 0 )); then
@@ -131,9 +133,9 @@ best_effort_cleanup() {
 
   if [[ "${SERVER_READY}" == true ]]; then
     set +e
-    (cd "${SERVER_DIR}" && docker compose exec -T minecraft rcon-cli "bedtime cancel ${PLAYER_NAME}" >/dev/null 2>&1)
-    (cd "${SERVER_DIR}" && docker compose exec -T minecraft rcon-cli "pardon ${PLAYER_NAME}" >/dev/null 2>&1)
-    (cd "${SERVER_DIR}" && docker compose exec -T minecraft rcon-cli "deop ${PLAYER_NAME}" >/dev/null 2>&1)
+    test_server_compose_target "${MC_VERSION}" exec -T "${SERVER_SERVICE}" rcon-cli "bedtime cancel ${PLAYER_NAME}" >/dev/null 2>&1
+    test_server_compose_target "${MC_VERSION}" exec -T "${SERVER_SERVICE}" rcon-cli "pardon ${PLAYER_NAME}" >/dev/null 2>&1
+    test_server_compose_target "${MC_VERSION}" exec -T "${SERVER_SERVICE}" rcon-cli "deop ${PLAYER_NAME}" >/dev/null 2>&1
     set -e
   fi
 
@@ -144,14 +146,14 @@ best_effort_cleanup() {
 }
 
 compose_container_id() {
-  (cd "${SERVER_DIR}" && docker compose ps --status running -q minecraft 2>/dev/null) || true
+  test_server_container_id "${SERVER_SERVICE}" 2>/dev/null || true
 }
 
 check_port_owner() {
   local target_id target_short line owner_id owners
   target_id="$(compose_container_id)"
   target_short="${target_id:0:12}"
-  owners="$(docker ps --filter publish=25565 --format '{{.ID}} {{.Names}}')"
+  owners="$(test_server_container ps --filter publish=25565 --format '{{.ID}} {{.Names}}')"
 
   [[ -z "${owners}" ]] && return 0
   while IFS= read -r line; do
@@ -164,48 +166,44 @@ check_port_owner() {
 }
 
 build_and_install() {
-  local version_file mod_version jar_path mods_dir
+  local version_file mod_version jar_path gradlew=./gradlew
   version_file="${ROOT_DIR}/versionProperties/${MC_VERSION}.properties"
   mod_version="$(sed -n 's/^mod_version=//p' "${version_file}")"
   [[ -n "${mod_version}" ]] || fail "Could not read mod_version from ${version_file}"
 
   log "Building and testing Minecraft ${MC_VERSION} (${LOADER_PROJECT}, Java ${JAVA_VERSION})"
-  (cd "${ROOT_DIR}" && ./gradlew "-PmcVer=${MC_VERSION}" test ":${LOADER_PROJECT}:build")
+  if [[ "${MC_VERSION}" == "26.1.2" ]]; then
+    gradlew=./gradlew26
+  fi
+  (cd "${ROOT_DIR}" && "${gradlew}" "-PmcVer=${MC_VERSION}" test ":${LOADER_PROJECT}:build")
 
   jar_path="${ROOT_DIR}/${LOADER_PROJECT}/build/libs/bedtimeban-${mod_version}.jar"
   [[ -f "${jar_path}" ]] || fail "Built mod jar was not found: ${jar_path}"
 
   log "Stopping the selected server and installing the current build"
-  (cd "${SERVER_DIR}" && docker compose down)
-
-  mods_dir="${SERVER_DIR}/data/mods"
-  [[ -d "${mods_dir}" ]] || fail "Missing server mods directory: ${mods_dir}"
-  find "${mods_dir}" -maxdepth 1 -type f -name 'bedtimeban*.jar' -delete
-  cp "${jar_path}" "${mods_dir}/"
-  note "Installed ${jar_path##*/}"
+  test_server_compose_target "${MC_VERSION}" stop "${SERVER_SERVICE}" >/dev/null 2>&1 || true
+  test_server_stage_jar "${MC_VERSION}" "${jar_path}"
 }
 
 reset_test_state() {
   log "Resetting disposable test state for ${PLAYER_NAME}"
-  STATE_FILE="${SERVER_DIR}/data/serverconfig/bedtimeban-state.json"
-  rm -f "${STATE_FILE}"
-  printf '[]\n' >"${SERVER_DIR}/data/banned-players.json"
-  printf '[]\n' >"${SERVER_DIR}/data/ops.json"
+  test_server_compose_target "${MC_VERSION}" run --rm --no-deps --entrypoint sh "${SERVER_SERVICE}" -c \
+    'rm -f /data/serverconfig/bedtimeban-state.json && printf "[]\n" >/data/banned-players.json && printf "[]\n" >/data/ops.json'
 }
 
 start_and_wait() {
   local deadline container_id health output status
 
   log "Starting Minecraft ${MC_VERSION}"
-  (cd "${SERVER_DIR}" && docker compose up -d)
+  test_server_compose_target "${MC_VERSION}" up -d "${SERVER_SERVICE}"
   deadline=$((SECONDS + 300))
   while (( SECONDS < deadline )); do
     container_id="$(compose_container_id)"
     if [[ -n "${container_id}" ]]; then
-      health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "${container_id}" 2>/dev/null || true)"
+      health="$(test_server_container inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "${container_id}" 2>/dev/null || true)"
       if [[ "${health}" == "healthy" || "${health}" == "running" ]]; then
         set +e
-        output="$(cd "${SERVER_DIR}" && docker compose exec -T minecraft rcon-cli list 2>&1)"
+        output="$(test_server_compose_target "${MC_VERSION}" exec -T "${SERVER_SERVICE}" rcon-cli list 2>&1)"
         status=$?
         set -e
         if (( status == 0 )); then
@@ -218,7 +216,7 @@ start_and_wait() {
     sleep 5
   done
 
-  (cd "${SERVER_DIR}" && docker compose logs --tail 80 minecraft) >&2 || true
+  test_server_compose_target "${MC_VERSION}" logs --tail 80 "${SERVER_SERVICE}" >&2 || true
   fail "Server did not become healthy with working RCON within 5 minutes"
 }
 
@@ -244,9 +242,10 @@ wait_for_player_state() {
 }
 
 discover_player_uuid() {
-  local cache_file="${SERVER_DIR}/data/usercache.json"
-  PLAYER_UUID="$(jq -r --arg name "${PLAYER_NAME}" '.[] | select((.name | ascii_downcase) == ($name | ascii_downcase)) | .uuid' "${cache_file}" | head -n 1)"
-  [[ "${PLAYER_UUID}" =~ ^[0-9a-fA-F-]{36}$ ]] || fail "Could not find ${PLAYER_NAME}'s UUID in ${cache_file}"
+  PLAYER_UUID="$(test_server_compose_target "${MC_VERSION}" exec -T "${SERVER_SERVICE}" cat /data/usercache.json \
+    | jq -r --arg name "${PLAYER_NAME}" '.[] | select((.name | ascii_downcase) == ($name | ascii_downcase)) | .uuid' \
+    | head -n 1)"
+  [[ "${PLAYER_UUID}" =~ ^[0-9a-fA-F-]{36}$ ]] || fail "Could not find ${PLAYER_NAME}'s UUID in the server user cache"
   note "Using ${PLAYER_NAME} UUID ${PLAYER_UUID}"
 }
 
@@ -319,11 +318,15 @@ admin_set_same() {
   fi
 }
 
+read_test_state() {
+  test_server_compose_target "${MC_VERSION}" exec -T "${SERVER_SERVICE}" cat /data/serverconfig/bedtimeban-state.json
+}
+
 assert_duration_override() {
   local expected_hours="$1"
-  jq -e --arg uuid "${PLAYER_UUID}" --argjson hours "${expected_hours}" '
+  read_test_state | jq -e --arg uuid "${PLAYER_UUID}" --argjson hours "${expected_hours}" '
     any(.banDurations[]?; .playerUuid == $uuid and .hours == $hours)
-  ' "${STATE_FILE}" >/dev/null || fail "Expected persisted ban duration of ${expected_hours} hours"
+  ' >/dev/null || fail "Expected persisted ban duration of ${expected_hours} hours"
   printf 'PASS state: ban duration is %s hours\n' "${expected_hours}"
   AUTO_PASSED=$((AUTO_PASSED + 1))
 }
@@ -333,9 +336,9 @@ assert_scheduled_end() {
   local duration_hours="$2"
   local expected_end
   expected_end="$(date -u -d "@$((target + duration_hours * 60 * 60))" '+%Y-%m-%dT%H:%M:00Z')"
-  jq -e --arg uuid "${PLAYER_UUID}" --arg end "${expected_end}" '
+  read_test_state | jq -e --arg uuid "${PLAYER_UUID}" --arg end "${expected_end}" '
     any(.scheduledBans[]?; .playerUuid == $uuid and .end == $end)
-  ' "${STATE_FILE}" >/dev/null || fail "Expected scheduled ban end ${duration_hours} hours after bedtime"
+  ' >/dev/null || fail "Expected scheduled ban end ${duration_hours} hours after bedtime"
   printf 'PASS state: scheduled ban ends %s hours after bedtime\n' "${duration_hours}"
   AUTO_PASSED=$((AUTO_PASSED + 1))
 }
@@ -381,7 +384,8 @@ configure_safe_world() {
   log "Making the test world safe"
   # Vanilla uses a different success sentence when the world is already peaceful.
   rcon_expect "difficulty peaceful" "difficulty"
-  rcon_expect "time set 0" "Set the time to 0"
+  # Minecraft 26.1.2 includes the world clock name in the success sentence.
+  rcon_expect "time set 0" " to 0"
 }
 
 run_empty_and_admin_tests() {
@@ -450,7 +454,7 @@ run_scheduling_tests() {
 
   log "Persistence across a server restart"
   note "The server will restart now and disconnect your client."
-  (cd "${SERVER_DIR}" && docker compose restart minecraft)
+  test_server_compose_target "${MC_VERSION}" restart "${SERVER_SERVICE}"
   start_and_wait
   configure_safe_world
   printf '\nReconnect as %s. The script will detect you through RCON.\n' "${PLAYER_NAME}"
@@ -519,9 +523,10 @@ run_offline_warning_test() {
   note "The threshold has passed. Waiting only until persisted state confirms the server consumed it."
   deadline=$((warning_epoch + 75))
   while (( $(date +%s) < deadline )); do
-    if jq -e --arg uuid "${PLAYER_UUID}" '
+    if read_test_state 2>/dev/null \
+      | jq -e --arg uuid "${PLAYER_UUID}" '
       any(.scheduledBans[]?; .playerUuid == $uuid and .warningsSent >= 2)
-    ' "${STATE_FILE}" >/dev/null 2>&1; then
+    ' >/dev/null 2>&1; then
       warnings_consumed=true
       break
     fi
@@ -549,14 +554,15 @@ assert_final_persisted_state() {
 
   deadline=$((SECONDS + 15))
   while (( SECONDS < deadline )); do
-    if [[ -f "${STATE_FILE}" ]] && jq -e --arg uuid "${PLAYER_UUID}" --arg end "${expected_end}" '
+    if read_test_state 2>/dev/null \
+      | jq -e --arg uuid "${PLAYER_UUID}" --arg end "${expected_end}" '
       any(.scheduledBans[]?;
         .playerUuid == $uuid
         and (has("start") | not)
         and .end == $end
         and .reason == "Bedtime"
       )
-    ' "${STATE_FILE}" >/dev/null 2>&1; then
+    ' >/dev/null 2>&1; then
       printf 'PASS state: active ban ends exactly %s hours after bedtime\n' "${duration_hours}"
       AUTO_PASSED=$((AUTO_PASSED + 1))
       return 0
@@ -623,26 +629,24 @@ main() {
     usage
     exit 0
   fi
-  [[ $# -eq 4 ]] || {
+  [[ $# -eq 3 ]] || {
     usage >&2
     exit 2
   }
 
   MC_VERSION="$1"
   LOADER_PROJECT="$2"
-  SERVER_DIR="$3"
-  JAVA_VERSION="$4"
-  [[ -d "${SERVER_DIR}" ]] || fail "Missing test server directory: ${SERVER_DIR}"
-  [[ -f "${SERVER_DIR}/docker-compose.yml" || -f "${SERVER_DIR}/compose.yaml" ]] || fail "No Compose file found in ${SERVER_DIR}"
+  JAVA_VERSION="$3"
+  SERVER_SERVICE="$(test_server_service "${MC_VERSION}")" || exit 1
 
-  require_command docker
   require_command jq
   require_command date
   require_command sed
+  test_server_init_engine || exit 1
   trap best_effort_cleanup EXIT INT TERM
 
   log "Bedtime Ban interactive test: Minecraft ${MC_VERSION}"
-  note "This will permanently reset Bedtime Ban state, player bans, and operators in ${SERVER_DIR}."
+  note "This will permanently reset Bedtime Ban state, player bans, and operators in the ${MC_VERSION} disposable test volume."
   check_port_owner
   build_and_install
   reset_test_state

@@ -1,22 +1,22 @@
 package ricket.bedtimeban.neoforge;
 
-import com.mojang.authlib.GameProfile;
 import java.time.Instant;
 import java.util.Date;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.network.protocol.game.ClientboundSoundPacket;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.permissions.Permissions;
+import net.minecraft.server.players.NameAndId;
 import net.minecraft.server.players.PlayerList;
 import net.minecraft.server.players.UserBanList;
 import net.minecraft.server.players.UserBanListEntry;
-import net.minecraft.server.players.UserWhiteList;
-import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import ricket.bedtimeban.common.service.BedtimeServerAccess;
 import ricket.bedtimeban.common.service.SoundPlaybackResult;
@@ -28,18 +28,22 @@ public final class ServerBanAccess implements BedtimeServerAccess {
     this.server = server;
   }
 
+  static boolean hasOwnerPermission(CommandSourceStack source) {
+    return source.permissions().hasPermission(Permissions.COMMANDS_OWNER);
+  }
+
   @Override
   public boolean ban(
       UUID playerUuid, Instant start, Instant end, String reason, String disconnectMessage) {
-    GameProfile gameProfile = getGameProfile(playerUuid);
+    NameAndId profile = getGameProfile(playerUuid);
     PlayerList playerList = server.getPlayerList();
     UserBanList bans = playerList.getBans();
-    if (bans.isBanned(gameProfile)) {
+    if (bans.isBanned(profile)) {
       return false;
     }
 
     UserBanListEntry entry =
-        new UserBanListEntry(gameProfile, Date.from(start), "BedtimeBan", Date.from(end), reason);
+        new UserBanListEntry(profile, Date.from(start), "BedtimeBan", Date.from(end), reason);
     bans.add(entry);
 
     ServerPlayer player = playerList.getPlayer(playerUuid);
@@ -51,10 +55,10 @@ public final class ServerBanAccess implements BedtimeServerAccess {
 
   @Override
   public void unban(UUID playerUuid) {
-    GameProfile gameProfile = getGameProfile(playerUuid);
+    NameAndId profile = getGameProfile(playerUuid);
     UserBanList bans = server.getPlayerList().getBans();
-    if (bans.isBanned(gameProfile)) {
-      bans.remove(gameProfile);
+    if (bans.isBanned(profile)) {
+      bans.remove(profile);
     }
   }
 
@@ -79,16 +83,25 @@ public final class ServerBanAccess implements BedtimeServerAccess {
       return SoundPlaybackResult.PLAYER_UNAVAILABLE;
     }
 
-    ResourceLocation soundId = ResourceLocation.tryParse(soundName);
+    Identifier soundId = Identifier.tryParse(soundName);
     if (soundId == null) {
       return SoundPlaybackResult.UNKNOWN_SOUND;
     }
-    Optional<SoundEvent> sound = BuiltInRegistries.SOUND_EVENT.getOptional(soundId);
+    var sound = BuiltInRegistries.SOUND_EVENT.get(soundId);
     if (sound.isEmpty()) {
       return SoundPlaybackResult.UNKNOWN_SOUND;
     }
 
-    player.playNotifySound(sound.get(), SoundSource.MASTER, volume, pitch);
+    player.connection.send(
+        new ClientboundSoundPacket(
+            sound.get(),
+            SoundSource.MASTER,
+            player.getX(),
+            player.getY(),
+            player.getZ(),
+            volume,
+            pitch,
+            player.getRandom().nextLong()));
     return SoundPlaybackResult.PLAYED;
   }
 
@@ -110,9 +123,7 @@ public final class ServerBanAccess implements BedtimeServerAccess {
       return Optional.of(onlinePlayer.getUUID());
     }
 
-    return Objects.requireNonNull(server.getProfileCache())
-        .get(usernameOrUuid)
-        .map(GameProfile::getId);
+    return server.services().nameToIdCache().get(usernameOrUuid).map(NameAndId::id);
   }
 
   @Override
@@ -124,35 +135,34 @@ public final class ServerBanAccess implements BedtimeServerAccess {
   @Override
   public Optional<String> getPlayerLocale(UUID playerUuid) {
     ServerPlayer player = server.getPlayerList().getPlayer(playerUuid);
-    return player == null ? Optional.empty() : Optional.of(player.getLanguage());
+    return player == null ? Optional.empty() : Optional.of(player.clientInformation().language());
   }
 
   @Override
   public Optional<String> getPlayerName(UUID playerUuid) {
     ServerPlayer player = server.getPlayerList().getPlayer(playerUuid);
     if (player != null) {
-      return Optional.of(player.getGameProfile().getName());
+      return Optional.of(player.nameAndId().name());
     }
-    return Objects.requireNonNull(server.getProfileCache())
-        .get(playerUuid)
-        .map(GameProfile::getName);
+    return server.services().nameToIdCache().get(playerUuid).map(NameAndId::name);
   }
 
   @Override
   public List<String> getOnlinePlayerNames() {
     return server.getPlayerList().getPlayers().stream()
-        .map(player -> player.getGameProfile().getName())
+        .map(player -> player.nameAndId().name())
         .toList();
   }
 
   @Override
   public List<String> getWhitelistedPlayerNames() {
-    UserWhiteList whitelist = server.getPlayerList().getWhiteList();
-    return List.of(whitelist.getUserList());
+    return List.of(server.getPlayerList().getWhiteListNames());
   }
 
-  private GameProfile getGameProfile(UUID playerUuid) {
-    return Objects.requireNonNull(server.getProfileCache())
+  private NameAndId getGameProfile(UUID playerUuid) {
+    return server
+        .services()
+        .nameToIdCache()
         .get(playerUuid)
         .orElseThrow(
             () -> new IllegalStateException("Could not find GameProfile for player " + playerUuid));
