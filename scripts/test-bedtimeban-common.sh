@@ -410,7 +410,7 @@ run_empty_and_admin_tests() {
   rcon_expect "bedtime duration ${UNKNOWN_UUID} 8" "That player is not known to Bedtime Ban: ${UNKNOWN_UUID}"
   rcon_expect "bedtime duration ${PLAYER_NAME} 3" "Integer must not be less than 4"
   rcon_expect "bedtime duration ${PLAYER_NAME} 13" "Integer must not be more than 12"
-  rcon_expect "bedtime duration ${PLAYER_NAME} 4.5" "Expected integer"
+  rcon_expect "bedtime duration ${PLAYER_NAME} 4.5" "Invalid integer '4.5'"
   assert_duration_override 4
   rcon_expect "bedtime set ${PLAYER_NAME} invalid" "The time argument should be a valid bedtime like 11:30pm or 23:30."
   rcon_expect "bedtime set ${PLAYER_NAME} $(time_input "${target}")" "${PLAYER_NAME} has not configured a timezone yet."
