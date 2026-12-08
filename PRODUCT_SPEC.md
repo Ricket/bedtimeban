@@ -2,7 +2,7 @@
 
 ## Overview
 
-Bedtime Ban is a server-side-only Minecraft server add-on that helps players stop playing at a self-declared bedtime. Each player sets a timezone once, then declares a bedtime for the current play session. The server warns the player shortly before that time and, when the time arrives, temporarily bans the player for a fixed duration.
+Bedtime Ban is a server-side-only Minecraft server add-on that helps players stop playing at a self-declared bedtime. Each player sets a timezone once, chooses a ban duration if they do not want the default, then declares a bedtime for the current play session. The server warns the player shortly before that time and, when the time arrives, temporarily bans the player for the configured duration.
 
 The product is intentionally session-based rather than recurring. A player must opt in each time by scheduling a bedtime for that play session. The system is meant to enforce a player-declared commitment, not a permanent server-curated sleep schedule.
 
@@ -13,6 +13,7 @@ This product is meant for multiplayer server environments. It does not provide m
 - Let each player define bedtime in their own local timezone.
 - Enforce the bedtime on the server without requiring any client-side installation.
 - Keep the workflow simple: set timezone once, then set bedtime when starting a play session.
+- Let each player choose a whole-hour ban duration from 4 through 12, defaulting to 8.
 - Make bedtime enforcement predictable through reminder messages before the ban begins.
 
 ## Server-Only Behavior
@@ -24,7 +25,7 @@ This product is meant for multiplayer server environments. It does not provide m
 
 ## Core Data Model
 
-The product persists two per-player record types.
+The product persists three product-level per-player record types.
 
 ### Player Timezone Record
 
@@ -53,9 +54,25 @@ Behavior:
 
 - At most one scheduled record exists per player UUID.
 - A scheduled record is created when a player successfully runs the bedtime scheduling command.
-- The default ban duration is exactly 8 hours from the scheduled bedtime instant.
+- The end is calculated from the player's effective ban duration when the bedtime is scheduled.
 - After the bedtime ban is successfully applied, the record remains but its `start` field is cleared so enforcement is not applied twice.
 - After the ban end time passes, the player is unbanned and the scheduled record is removed.
+
+### Player Ban Duration Record
+
+Fields:
+
+- `playerUuid`: unique player identifier
+- `hours`: whole-number duration from 4 through 12, inclusive
+
+Behavior:
+
+- At most one explicit duration record exists per player UUID.
+- A player without a duration record has an effective duration of 8 hours.
+- Reading the default does not need to create a persisted record.
+- Duration is independent of timezone and may be configured before a timezone exists.
+- Changing duration while a bedtime is pending updates that scheduled record's end to `start + hours`.
+- Changing duration through console/RCON while a bedtime ban is active stores the preference for future bedtimes but does not change the active record or ban-list expiry.
 
 ## Command Surface
 
@@ -141,6 +158,80 @@ Failure behavior:
 - If the timezone string is invalid:
   - `No such timezone. Use a standard timezone ID like "US/Pacific" or "America/Chicago" or "EDT".`
 
+### `/bedtime duration`
+
+Purpose:
+
+- Show the player's effective ban duration.
+
+Who can run it:
+
+- Any player.
+
+Success behavior:
+
+- The server sends:
+  - `Your ban duration is <hours> hours.`
+- Players without an explicit duration record are shown the 8-hour default.
+
+### `/bedtime duration <hours>`
+
+Purpose:
+
+- Store or replace the player's ban duration.
+
+Who can run it:
+
+- Any player.
+
+Accepted input:
+
+- One integer from `4` through `12`, inclusive.
+- Fractions and non-numeric values are not accepted.
+
+Preconditions:
+
+- No timezone is required.
+- The command may be used with or without a pending scheduled bedtime.
+
+Success behavior:
+
+- The duration record is created or replaced.
+- If a bedtime is pending, its end is recalculated as the existing start plus the new duration.
+- The server sends:
+  - `Updated your ban duration to <hours> hours.`
+
+Failure behavior:
+
+- Values outside 4 through 12, fractions, and non-integer input are rejected by command parsing and do not change persisted state.
+
+### `/bedtime duration <player> <hours>`
+
+Purpose:
+
+- Set another player's ban duration from the server console or RCON.
+
+Who can run it:
+
+- Only the server console or RCON.
+
+Important behavior:
+
+- The target must already be known to Bedtime Ban through locally persisted metadata or be online.
+- The command must not perform a remote profile lookup for a brand-new name.
+- If the target has a pending bedtime, its end is recalculated immediately.
+- If the target's bedtime ban is active, its expiry remains unchanged and the new duration applies to future bedtimes.
+
+Success behavior:
+
+- The server sends:
+  - `Updated <player>'s ban duration to <hours> hours.`
+
+Failure behavior:
+
+- Unknown targets fail without creating a duration record.
+- Invalid duration input is rejected by command parsing without changing persisted state.
+
 ### `/bedtime set <time>`
 
 Purpose:
@@ -194,13 +285,13 @@ Success behavior:
 - The player’s local bedtime is converted to an absolute scheduled instant using the stored timezone.
 - If the player does not already have a scheduled bedtime/ban record, a new one is created.
 - If the player already has a scheduled bedtime/ban record and the newly resolved absolute scheduled instant is earlier than the existing scheduled start while still in the future, the existing record is replaced.
-- The end time is set to exactly 8 hours after the start time.
+- The end time is set to exactly the player's effective duration after the start time.
 - The server sends:
-  - `Ok, you will be banned at <hh:mma z>.` when the ban is later that local day.
-  - `Ok, you will be banned tomorrow at <hh:mma z>.` when the ban is on the next local day.
+  - `Ok, you will be banned at <hh:mma z> for <hours> hours.` when the ban is later that local day.
+  - `Ok, you will be banned tomorrow at <hh:mma z> for <hours> hours.` when the ban is on the next local day.
 - If the player enters the exact same resolved instant they already have scheduled, the record is left unchanged and the server sends:
-  - `Your bedtime is already set to <hh:mma z>.` when the ban is later that local day.
-  - `Your bedtime is already set to tomorrow at <hh:mma z>.` when the ban is on the next local day.
+  - `Your bedtime is already set to <hh:mma z>. You will be banned for <hours> hours.` when the ban is later that local day.
+  - `Your bedtime is already set to tomorrow at <hh:mma z>. You will be banned for <hours> hours.` when the ban is on the next local day.
 
 Failure behavior:
 
@@ -233,6 +324,7 @@ Success behavior:
 
 - The target player's local bedtime is converted to an absolute scheduled instant using the stored timezone.
 - A new scheduled record is created or the existing one is replaced, even when the updated bedtime is later than the prior bedtime.
+- The target's effective duration is used, and the success or same-time response includes that duration.
 
 Failure behavior:
 
@@ -425,6 +517,7 @@ The implementation must persist server-scoped state across restarts.
 Required persisted collections:
 
 - `timezones`: a collection of serialized player timezone records
+- `banDurations`: a collection of explicit player duration records; this collection may be absent in state written by older versions
 - `scheduledBans`: a collection of serialized scheduled bedtime/ban records
 
 Persistence requirements:
@@ -449,6 +542,8 @@ Ordinary players can:
 - check their scheduled bedtime with `/bedtime`
 - check their stored timezone with `/bedtime timezone`
 - set or update timezone with `/bedtime timezone <tz>` when no bedtime is currently scheduled
+- check their effective duration with `/bedtime duration`
+- set their duration with `/bedtime duration <hours>` regardless of timezone or pending-bedtime state
 - schedule a bedtime with `/bedtime set <time>`
 - move an existing bedtime earlier with `/bedtime set <time>` when the newly resolved scheduled instant is earlier than the stored one and still in the future
 
@@ -467,12 +562,15 @@ In-game admins/operators can:
 
 Being an admin/operator does not grant access to the console-only command forms. In particular, in-game admins/operators cannot cancel their own or another player's bedtime. Cancellation with `/bedtime cancel <playername-or-uuid>` is available only from the server console or RCON.
 
+The server console and RCON can set a known or online player's duration with `/bedtime duration <player> <hours>`. This does not grant in-game operators access to the targeted form.
+
 ## User-Visible Constraints and Quirks
 
 The following behaviors are part of the current product contract and should be preserved for equivalence:
 
 - Timezone is not auto-detected; the player must set it manually.
 - Timezone is remembered until changed.
+- Ban duration is remembered until changed and defaults to 8 hours when absent.
 - Bedtime is one-time only and must be set again for each play session.
 - Once a bedtime is scheduled, the player can only move it to an earlier future time.
 - Once a bedtime is scheduled, the player cannot change timezone.
@@ -487,7 +585,6 @@ The following behaviors are part of the current product contract and should be p
 The current product does not implement any of the following:
 
 - recurring schedules by weekday or calendar rule
-- custom ban durations
 - player self-service cancellation, regardless of admin/operator privileges
 - post-scheduling bedtime edits that move the bedtime later
 - automatic typo correction beyond ordinary `/bedtime set` re-entry
@@ -505,11 +602,11 @@ A fresh implementation should be considered compatible only if it preserves the 
 - player/server-console permission split
 - exact warning thresholds
 - independently configurable warning sounds with the documented defaults and disable behavior
-- 8-hour default ban window
+- configurable 4-through-12-hour ban window with an 8-hour default
 - login reminder behavior
 - immediate disconnect at ban start with `Good night!`
 - automatic unban after the scheduled end time
-- persistence of timezone and scheduled state across restarts
+- persistence of timezone, explicit duration, and scheduled state across restarts
 - current quirks, including the same-hour past-minute scheduling behavior
 
 ## Validation Scenarios
@@ -527,7 +624,7 @@ The following scenarios should all behave as described:
 9. An online player receives warning messages at the 15-minute, 5-minute, and 1-minute thresholds.
 10. An offline player misses those warnings and does not receive catch-up messages later.
 11. When bedtime arrives, the player is temporarily banned and immediately disconnected if online.
-12. After 8 hours elapse, the player is automatically unbanned and the scheduled record is removed.
+12. After the configured number of hours elapses, the player is automatically unbanned and the scheduled record is removed.
 13. An in-game admin/operator cannot cancel their own or another player's bedtime.
 14. The server console or RCON can cancel a player's bedtime using `/bedtime cancel <playername>`.
 15. The server console or RCON can cancel a player's bedtime using `/bedtime cancel <uuid>`.
@@ -537,3 +634,10 @@ The following scenarios should all behave as described:
 19. A player who re-enters the same resolved bedtime instant gets an informational no-op response.
 20. A player can use 24-hour notation and `.` separators such as `23:30` and `23.30`.
 21. A player can use spaced or punctuated am/pm forms such as `11:30 pm` and `11:30 P.M.`.
+22. A player with no timezone or duration record sees an 8-hour duration and can set a duration before setting timezone.
+23. Duration values 4 and 12 are accepted, while 3, 13, fractions, and non-numeric values are rejected without changing state.
+24. Changing duration while a bedtime is pending recalculates its end from the unchanged start.
+25. Console/RCON can change a known or online target's duration, while in-game operators cannot use the targeted form.
+26. Changing the stored duration during an active ban leaves that ban's expiry unchanged and affects the next bedtime instead.
+27. A state file written before duration support loads successfully and gives players the 8-hour default.
+28. All duration commands and scheduling confirmations behave equivalently on Forge 1.20.1, NeoForge 1.21.1, and NeoForge 26.1.2.

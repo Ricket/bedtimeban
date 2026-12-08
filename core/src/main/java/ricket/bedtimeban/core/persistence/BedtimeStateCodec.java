@@ -12,6 +12,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
+import ricket.bedtimeban.core.model.PlayerBanDurationRecord;
 import ricket.bedtimeban.core.model.PlayerLocaleRecord;
 import ricket.bedtimeban.core.model.PlayerTimezoneRecord;
 import ricket.bedtimeban.core.model.ScheduledBanRecord;
@@ -36,8 +37,14 @@ public final class BedtimeStateCodec {
         .sorted(Comparator.comparing(ScheduledBanRecord::playerUuid))
         .map(this::toJson)
         .forEach(scheduledBans::add);
+    JsonArray banDurations = new JsonArray();
+    state.banDurations().values().stream()
+        .sorted(Comparator.comparing(PlayerBanDurationRecord::playerUuid))
+        .map(this::toJson)
+        .forEach(banDurations::add);
     root.add("timezones", timezones);
     root.add("locales", locales);
+    root.add("banDurations", banDurations);
     root.add("scheduledBans", scheduledBans);
     return gson.toJson(root);
   }
@@ -65,7 +72,12 @@ public final class BedtimeStateCodec {
         root.getAsJsonArray("scheduledBans"),
         record -> scheduledBans.put(record.playerUuid(), record));
 
-    return new BedtimeState(timezones, locales, scheduledBans);
+    Map<UUID, PlayerBanDurationRecord> banDurations = new HashMap<>();
+    forEachBanDuration(
+        root.getAsJsonArray("banDurations"),
+        record -> banDurations.put(record.playerUuid(), record));
+
+    return new BedtimeState(timezones, locales, banDurations, scheduledBans);
   }
 
   private JsonObject toJson(PlayerTimezoneRecord record) {
@@ -96,6 +108,13 @@ public final class BedtimeStateCodec {
     if (record.lastKnownName() != null) {
       object.addProperty("lastKnownName", record.lastKnownName());
     }
+    return object;
+  }
+
+  private JsonObject toJson(PlayerBanDurationRecord record) {
+    JsonObject object = new JsonObject();
+    object.addProperty("playerUuid", record.playerUuid().toString());
+    object.addProperty("hours", record.hours());
     return object;
   }
 
@@ -156,6 +175,28 @@ public final class BedtimeStateCodec {
                     : null,
                 object.get("reason").getAsString(),
                 object.get("warningsSent").getAsInt()));
+      } catch (RuntimeException ex) {
+        // Ignore invalid persisted entries.
+      }
+    }
+  }
+
+  private void forEachBanDuration(
+      JsonArray array, ThrowingConsumer<PlayerBanDurationRecord> consumer) {
+    if (array == null) {
+      return;
+    }
+    for (JsonElement element : array) {
+      try {
+        JsonObject object = element.getAsJsonObject();
+        JsonElement hours = object.get("hours");
+        if (hours == null || !hours.isJsonPrimitive() || !hours.getAsJsonPrimitive().isNumber()) {
+          continue;
+        }
+        consumer.accept(
+            new PlayerBanDurationRecord(
+                UUID.fromString(object.get("playerUuid").getAsString()),
+                hours.getAsBigDecimal().intValueExact()));
       } catch (RuntimeException ex) {
         // Ignore invalid persisted entries.
       }

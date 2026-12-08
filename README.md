@@ -1,6 +1,6 @@
 # Bedtime Ban
 
-Bedtime Ban is a server-side Minecraft mod that lets each player set a one-time bedtime in their own timezone. Before the deadline, the server sends reminder messages. When the deadline arrives, the player is temporarily banned for 8 hours.
+Bedtime Ban is a server-side Minecraft mod that lets each player set a one-time bedtime in their own timezone. Before the deadline, the server sends reminder messages. When the deadline arrives, the player is temporarily banned for their configured duration. Ban durations are whole hours from 4 through 12 and default to 8 hours.
 
 Note this mod **only works on a server**; it is not for single player. And you only need to install it to the server, clients do not need to install it.
 
@@ -133,6 +133,8 @@ The interactive test scripts build the mod, stage it, provision the selected ser
 ./scripts/test-bedtimeban-26.1.2.sh
 ```
 
+Run the three wrappers separately before release. Stop each server before starting the next because they share a port.
+
 They default to player `Ricket` and timezone `America/Chicago`. Override those with `BEDTIMEBAN_TEST_PLAYER` and `BEDTIMEBAN_TEST_ZONE`. Set `BEDTIMEBAN_CONTAINER_ENGINE=podman` or `docker` to bypass automatic engine selection.
 
 ## Install CI Artifacts Into Local Test Servers
@@ -185,8 +187,14 @@ Notes:
   Shows the caller's saved timezone.
 - `/bedtime timezone <tz>`
   Saves the caller's timezone if they do not already have a scheduled bedtime.
+- `/bedtime duration`
+  Shows the caller's ban duration. Players without an explicit setting use the 8-hour default.
+- `/bedtime duration <hours>`
+  Saves the caller's ban duration as a whole number from 4 through 12. This does not require a timezone and updates the end of a pending bedtime ban.
 - `/bedtime set <time>`
   Schedules a one-time bedtime using `11pm`, `11:30 pm`, `23:30`, or `23.30`. If a bedtime is already set, the player may only update it to an earlier future time.
+- `/bedtime duration <player> <hours>`
+  Server-console/RCON-only duration update for a known or online player. If the player's ban is already active, the setting applies to future bedtimes without changing the active ban's expiry.
 - `/bedtime cancel <playername-or-uuid>`
   Server-console/RCON-only cancel for a player's scheduled bedtime or active bedtime ban. This command is not available to in-game players, including operators.
 

@@ -10,6 +10,7 @@ import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 import java.util.UUID;
+import ricket.bedtimeban.core.model.BanDurationPolicy;
 import ricket.bedtimeban.core.model.BanWarningThreshold;
 import ricket.bedtimeban.core.model.ScheduledBanRecord;
 import ricket.bedtimeban.core.time.BedtimeFormatting;
@@ -37,32 +38,45 @@ public final class BedtimeDomainService {
     return BedtimeTimeParser.parse(bedtime);
   }
 
-  public ScheduledBanRecord scheduleBan(UUID playerUuid, ZoneId zoneId, LocalTime bedtime) {
+  public ScheduledBanRecord scheduleBan(
+      UUID playerUuid, ZoneId zoneId, LocalTime bedtime, int durationHours) {
     ZonedDateTime scheduled = scheduleCalculator.calculate(bedtime, zoneId);
-    return scheduleBan(playerUuid, scheduled);
+    return scheduleBan(playerUuid, scheduled, durationHours);
   }
 
   public ScheduleBedtimeResult scheduleOrUpdateBan(
-      UUID playerUuid, ZoneId zoneId, LocalTime bedtime, ScheduledBanRecord existing) {
-    return scheduleOrUpdateBan(playerUuid, zoneId, bedtime, existing, false);
+      UUID playerUuid,
+      ZoneId zoneId,
+      LocalTime bedtime,
+      int durationHours,
+      ScheduledBanRecord existing) {
+    return scheduleOrUpdateBan(playerUuid, zoneId, bedtime, durationHours, existing, false);
   }
 
   public ScheduleBedtimeResult scheduleOrAdminUpdateBan(
-      UUID playerUuid, ZoneId zoneId, LocalTime bedtime, ScheduledBanRecord existing) {
-    return scheduleOrUpdateBan(playerUuid, zoneId, bedtime, existing, true);
+      UUID playerUuid,
+      ZoneId zoneId,
+      LocalTime bedtime,
+      int durationHours,
+      ScheduledBanRecord existing) {
+    return scheduleOrUpdateBan(playerUuid, zoneId, bedtime, durationHours, existing, true);
   }
 
   private ScheduleBedtimeResult scheduleOrUpdateBan(
       UUID playerUuid,
       ZoneId zoneId,
       LocalTime bedtime,
+      int durationHours,
       ScheduledBanRecord existing,
       boolean adminOverride) {
+    BanDurationPolicy.requireValid(durationHours);
     ZonedDateTime scheduled = scheduleCalculator.calculate(bedtime, zoneId);
     Instant scheduledInstant = scheduled.toInstant();
     if (existing == null) {
       return new ScheduleBedtimeResult(
-          ScheduleBedtimeStatus.CREATED, scheduleBan(playerUuid, scheduled), scheduled);
+          ScheduleBedtimeStatus.CREATED,
+          scheduleBan(playerUuid, scheduled, durationHours),
+          scheduled);
     }
 
     if (existing.start() == null) {
@@ -87,7 +101,7 @@ public final class BedtimeDomainService {
         adminOverride
             ? ScheduleBedtimeStatus.UPDATED_BY_ADMIN
             : ScheduleBedtimeStatus.UPDATED_EARLIER,
-        scheduleBan(playerUuid, scheduled),
+        scheduleBan(playerUuid, scheduled, durationHours),
         scheduled);
   }
 
@@ -134,9 +148,11 @@ public final class BedtimeDomainService {
     return scheduleCalculator.calculate(bedtime, zoneId);
   }
 
-  private ScheduledBanRecord scheduleBan(UUID playerUuid, ZonedDateTime scheduled) {
+  private ScheduledBanRecord scheduleBan(
+      UUID playerUuid, ZonedDateTime scheduled, int durationHours) {
+    BanDurationPolicy.requireValid(durationHours);
     Instant start = scheduled.toInstant();
-    Instant end = start.plus(8, ChronoUnit.HOURS);
+    Instant end = start.plus(durationHours, ChronoUnit.HOURS);
     Duration initialLeadTime = Duration.between(Instant.now(clock), start);
     int skippedWarnings = skippedWarningCount(initialLeadTime);
     return new ScheduledBanRecord(playerUuid, start, end, "Bedtime", skippedWarnings);

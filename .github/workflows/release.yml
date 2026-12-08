@@ -72,7 +72,7 @@ jobs:
           echo "value=${release_version}" >> "${GITHUB_OUTPUT}"
 
       - name: Build release jar
-        run: ./${{ matrix.gradlew }} -PmcVer=${{ matrix.mcVer }} -PreleaseVersion=${{ steps.release_version.outputs.value }} clean build
+        run: ./${{ matrix.gradlew }} -PmcVer=${{ matrix.mcVer }} -PreleaseVersion=${{ steps.release_version.outputs.value }} build
 
       - name: Normalize release asset name
         shell: bash

@@ -26,6 +26,7 @@ class BedtimeStateStoreTest {
         new BedtimeState(
             Map.of(userId, new PlayerTimezoneRecord(userId, ZoneId.of("UTC"))),
             Map.of(userId, new PlayerLocaleRecord(userId, "en_us", "Ricket")),
+            Map.of(),
             Map.of());
     store.save(state);
 
