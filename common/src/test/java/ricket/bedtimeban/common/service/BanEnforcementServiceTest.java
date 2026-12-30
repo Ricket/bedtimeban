@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
@@ -19,6 +20,7 @@ import ricket.bedtimeban.common.config.MutableWarningSoundConfigBuilder;
 import ricket.bedtimeban.common.config.WarningSoundConfig;
 import ricket.bedtimeban.common.localization.BedtimeTranslator;
 import ricket.bedtimeban.common.persistence.BedtimeStateStore;
+import ricket.bedtimeban.core.model.PlayerLocaleRecord;
 import ricket.bedtimeban.core.model.ScheduledBanRecord;
 import ricket.bedtimeban.core.persistence.BedtimeStateCodec;
 import ricket.bedtimeban.core.service.BedtimeDomainService;
@@ -27,25 +29,79 @@ class BanEnforcementServiceTest {
   @TempDir Path tempDir;
 
   @Test
-  void unbansAndDeletesAfterEnd() throws Exception {
+  void startupPurgesBeforeFirstTickAndDropsMissedSchedulesWithoutBanning() throws Exception {
     UUID userId = UUID.randomUUID();
     BedtimeRepository repository = repository();
     repository.putScheduledBan(
         new ScheduledBanRecord(userId, null, Instant.parse("2026-06-19T22:29:00Z"), "Bedtime", 3));
+    UUID missedId = UUID.randomUUID();
+    Instant now = Instant.parse("2026-06-19T22:30:00Z");
+    repository.putScheduledBan(
+        new ScheduledBanRecord(missedId, now.minusSeconds(28800), now, "Bedtime", 0));
     FakeAccess access = new FakeAccess();
-    BanEnforcementService service =
-        new BanEnforcementService(
-            repository,
-            new BedtimeDomainService(Clock.systemUTC()),
-            new BedtimeMessagingService(
-                repository, new BedtimeDomainService(Clock.systemUTC()), new BedtimeTranslator()),
-            warningSoundConfig(),
-            Clock.fixed(Instant.parse("2026-06-19T22:30:00Z"), ZoneOffset.UTC));
-
+    BanEnforcementService service = serviceAt(repository, warningSoundConfig(), now.toString());
+    service.start(access);
+    assertEquals(List.of(now), access.cleanups);
     service.tick(access, new FakeLogger());
 
-    assertTrue(access.unbanned.contains(userId));
+    assertTrue(access.banned.isEmpty());
+    assertTrue(repository.getScheduledBans().isEmpty());
+    assertEquals(List.of(now), access.cleanups);
+  }
+
+  @Test
+  void offlineBanUsesSavedNameAndExpiresBeforeAnOlderOrphanWithoutRepeatedScans() throws Exception {
+    UUID userId = UUID.randomUUID();
+    BedtimeRepository repository = repository();
+    Instant now = Instant.parse("2026-06-19T22:30:00Z");
+    Instant end = now.plusSeconds(120);
+    Instant orphanEnd = now.plusSeconds(240);
+    repository.putLocale(new PlayerLocaleRecord(userId, "en_us", "Sleeper"));
+    repository.putScheduledBan(
+        new ScheduledBanRecord(userId, now.minusSeconds(3600), end, "Bedtime", 3));
+    FakeAccess access = new FakeAccess();
+    access.playerName = Optional.empty();
+    access.nextExpiry = orphanEnd;
+    TestClock clock = new TestClock(now);
+    BanEnforcementService service = serviceWithClock(repository, warningSoundConfig(), clock);
+    FakeLogger logger = new FakeLogger();
+
+    service.start(access);
+    service.tick(access, logger);
+    assertEquals("Sleeper", access.bannedName);
+    assertNull(repository.getScheduledBan(userId).start());
+    clock.now = now.plusSeconds(60);
+    service.tick(access, logger);
+    assertEquals(List.of(now), access.cleanups);
+    assertEquals(List.of(userId), access.banned);
+
+    clock.now = end;
+    service.tick(access, logger);
     assertFalse(repository.hasScheduledBan(userId));
+    assertEquals(List.of(now, end), access.cleanups);
+    clock.now = orphanEnd;
+    access.nextExpiry = Instant.MAX;
+    service.tick(access, logger);
+    clock.now = orphanEnd.plusSeconds(60);
+    service.tick(access, logger);
+    assertEquals(List.of(now, end, orphanEnd), access.cleanups);
+    assertTrue(logger.errors.isEmpty());
+  }
+
+  @Test
+  void restartAfterManualPardonDoesNotReapplyActiveSchedule() throws Exception {
+    BedtimeRepository repository = repository();
+    UUID userId = UUID.randomUUID();
+    Instant now = Instant.parse("2026-06-19T22:30:00Z");
+    repository.putScheduledBan(
+        new ScheduledBanRecord(userId, null, now.plusSeconds(3600), "Bedtime", 3));
+    FakeAccess access = new FakeAccess();
+    BanEnforcementService service = serviceAt(repository, warningSoundConfig(), now.toString());
+
+    service.start(access);
+    service.tick(access, new FakeLogger());
+    assertTrue(access.banned.isEmpty());
+    assertTrue(repository.hasScheduledBan(userId));
   }
 
   @Test
@@ -334,18 +390,50 @@ class BanEnforcementServiceTest {
 
   private static BanEnforcementService serviceAt(
       BedtimeRepository repository, WarningSoundConfig warningSoundConfig, String instant) {
+    return serviceWithClock(
+        repository, warningSoundConfig, Clock.fixed(Instant.parse(instant), ZoneOffset.UTC));
+  }
+
+  private static BanEnforcementService serviceWithClock(
+      BedtimeRepository repository, WarningSoundConfig warningSoundConfig, Clock clock) {
     BedtimeDomainService domainService = new BedtimeDomainService(Clock.systemUTC());
     return new BanEnforcementService(
         repository,
         domainService,
         new BedtimeMessagingService(repository, domainService, new BedtimeTranslator()),
         warningSoundConfig,
-        Clock.fixed(Instant.parse(instant), ZoneOffset.UTC));
+        clock);
+  }
+
+  private static final class TestClock extends Clock {
+    private Instant now;
+
+    TestClock(Instant now) {
+      this.now = now;
+    }
+
+    @Override
+    public Instant instant() {
+      return now;
+    }
+
+    @Override
+    public ZoneId getZone() {
+      return ZoneOffset.UTC;
+    }
+
+    @Override
+    public Clock withZone(ZoneId zone) {
+      return Clock.fixed(now, zone);
+    }
   }
 
   private static final class FakeAccess implements BedtimeServerAccess {
     private final List<UUID> banned = new ArrayList<>();
-    private final List<UUID> unbanned = new ArrayList<>();
+    private final List<Instant> cleanups = new ArrayList<>();
+    private Instant nextExpiry = Instant.MAX;
+    private Optional<String> playerName = Optional.of("Player");
+    private String bannedName;
     private final List<UUID> onlineUsers = new ArrayList<>();
     private final List<String> messages = new ArrayList<>();
     private final List<SoundRequest> sounds = new ArrayList<>();
@@ -357,9 +445,15 @@ class BanEnforcementServiceTest {
 
     @Override
     public boolean ban(
-        UUID playerUuid, Instant start, Instant end, String reason, String disconnectMessage) {
+        UUID playerUuid,
+        String playerName,
+        Instant start,
+        Instant end,
+        String reason,
+        String disconnectMessage) {
       if (banResult) {
         banned.add(playerUuid);
+        bannedName = playerName;
         banReason = reason;
         this.disconnectMessage = disconnectMessage;
       }
@@ -367,8 +461,9 @@ class BanEnforcementServiceTest {
     }
 
     @Override
-    public void unban(UUID playerUuid) {
-      unbanned.add(playerUuid);
+    public Instant removeExpiredBedtimeBans(Instant now) {
+      cleanups.add(now);
+      return nextExpiry;
     }
 
     @Override
@@ -408,7 +503,7 @@ class BanEnforcementServiceTest {
 
     @Override
     public Optional<String> getPlayerName(UUID playerUuid) {
-      return Optional.of("Player");
+      return playerName;
     }
 
     @Override

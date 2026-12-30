@@ -481,26 +481,27 @@ If `start` exists and the current instant is after `start`:
   - created-at time equal to the scheduled start instant
   - source string `BedtimeBan`
   - expiry equal to the scheduled end instant
-  - ban-list reason string `Bed time!`
+  - localized ban-list reason (`Bedtime` in English)
 - If the player is currently online, the server disconnects them immediately with:
   - `Good night!`
 - After successful ban creation, the scheduled record remains but `start` is cleared to prevent reapplying the ban.
 
-If the player is already banned at that moment:
+If the player has an active ban at that moment:
 
 - No new ban is created.
 - The scheduled record remains unchanged by the failed re-ban attempt.
 
-## Ban End Phase
+An expired entry must not prevent a later bedtime, even if the player has stayed offline. Manually pardoning an applied ban does not cause the mod to reapply it.
 
-If `end` exists and the current instant is after `end`:
+### Ban End Phase
 
-- The player is unbanned.
-- The scheduled bedtime/ban record is removed.
+When the end is reached, the next enforcement pass removes the scheduled record, including a schedule whose entire window passed while the server was down. An expired schedule never authorizes removing a different ban for the same UUID.
 
-This cleanup is automatic and does not require the player to be online.
+The server cleans up expired temporary entries with source `BedtimeBan` at startup and during operation, even if the player is offline or the schedule is missing. It saves changes to `banned-players.json`. Console cancellation can remove an active ban only when the UUID, source and expiry match an applied bedtime.
 
 ## Login-Time Behavior
+
+An expired bedtime ban must not interrupt the first login after expiration, including while an empty server is paused. All other login rules, including administrative bans, the whitelist, IP bans and capacity limits, continue to apply.
 
 When a player logs into the server:
 
@@ -641,3 +642,6 @@ The following scenarios should all behave as described:
 26. Changing the stored duration during an active ban leaves that ban's expiry unchanged and affects the next bedtime instead.
 27. A state file written before duration support loads successfully and gives players the 8-hour default.
 28. All duration commands and scheduling confirmations behave equivalently on Forge 1.20.1, NeoForge 1.21.1, and NeoForge 26.1.2.
+29. An eligible player can join on the first attempt after a bedtime ban expires, including after a restart or while the server is paused.
+30. A new administrative ban survives both cancellation and expiration of the former bedtime.
+31. A second one-time bedtime takes effect even if no login cleared the previous expired entry.

@@ -1,8 +1,6 @@
 package ricket.bedtimeban.forge;
 
 import com.mojang.authlib.GameProfile;
-import java.time.Instant;
-import java.util.Date;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -12,50 +10,16 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.server.players.PlayerList;
-import net.minecraft.server.players.UserBanList;
-import net.minecraft.server.players.UserBanListEntry;
 import net.minecraft.server.players.UserWhiteList;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
-import ricket.bedtimeban.common.service.BedtimeServerAccess;
 import ricket.bedtimeban.common.service.SoundPlaybackResult;
+import ricket.bedtimeban.minecraft.MinecraftBanAccess;
 
-public final class ServerBanAccess implements BedtimeServerAccess {
-  private final MinecraftServer server;
+public final class ServerBanAccess extends MinecraftBanAccess {
 
   public ServerBanAccess(MinecraftServer server) {
-    this.server = server;
-  }
-
-  @Override
-  public boolean ban(
-      UUID playerUuid, Instant start, Instant end, String reason, String disconnectMessage) {
-    GameProfile gameProfile = getGameProfile(playerUuid);
-    PlayerList playerList = server.getPlayerList();
-    UserBanList bans = playerList.getBans();
-    if (bans.isBanned(gameProfile)) {
-      return false;
-    }
-
-    UserBanListEntry entry =
-        new UserBanListEntry(gameProfile, Date.from(start), "BedtimeBan", Date.from(end), reason);
-    bans.add(entry);
-
-    ServerPlayer player = playerList.getPlayer(playerUuid);
-    if (player != null) {
-      player.connection.disconnect(Component.literal(disconnectMessage));
-    }
-    return true;
-  }
-
-  @Override
-  public void unban(UUID playerUuid) {
-    GameProfile gameProfile = getGameProfile(playerUuid);
-    UserBanList bans = server.getPlayerList().getBans();
-    if (bans.isBanned(gameProfile)) {
-      bans.remove(gameProfile);
-    }
+    super(server);
   }
 
   @Override
@@ -149,12 +113,5 @@ public final class ServerBanAccess implements BedtimeServerAccess {
   public List<String> getWhitelistedPlayerNames() {
     UserWhiteList whitelist = server.getPlayerList().getWhiteList();
     return List.of(whitelist.getUserList());
-  }
-
-  private GameProfile getGameProfile(UUID playerUuid) {
-    return Objects.requireNonNull(server.getProfileCache())
-        .get(playerUuid)
-        .orElseThrow(
-            () -> new IllegalStateException("Could not find GameProfile for player " + playerUuid));
   }
 }

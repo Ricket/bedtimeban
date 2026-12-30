@@ -53,12 +53,13 @@ public final class BedtimeBanCommon {
     return banDurationService;
   }
 
-  public void initialize(Path stateFile) {
+  public void initialize(Path stateFile, BedtimeServerAccess access) {
     try {
       repository.attachStore(stateFile);
     } catch (IOException e) {
       throw new IllegalStateException("Failed to initialize Bedtime Ban state store", e);
     }
+    enforcementService.start(access);
   }
 
   public void tick(BedtimeServerAccess access, BedtimeBanLogger logger) {
