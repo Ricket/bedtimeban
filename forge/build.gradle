@@ -88,6 +88,7 @@ tasks.named('jar', Jar).configure {
     from(project(':common').sourceSets.main.output)
     manifest {
         attributes([
+            'MixinConfigs'            : 'bedtimeban.mixins.json',
             'Specification-Title'     : rootProject.mod_id,
             'Specification-Vendor'    : rootProject.mod_authors,
             'Specification-Version'   : '1',
