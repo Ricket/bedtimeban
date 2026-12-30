@@ -47,7 +47,7 @@ public final class ForgeServerEvents {
             .toPath()
             .resolve("serverconfig")
             .resolve("bedtimeban-state.json");
-    common.initialize(stateFile);
+    common.initialize(stateFile, new ServerBanAccess(event.getServer()));
   }
 
   @SubscribeEvent

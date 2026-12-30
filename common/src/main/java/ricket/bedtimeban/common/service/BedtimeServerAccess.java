@@ -6,9 +6,16 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface BedtimeServerAccess {
-  boolean ban(UUID playerUuid, Instant start, Instant end, String reason, String disconnectMessage);
+  boolean ban(
+      UUID playerUuid,
+      String playerName,
+      Instant start,
+      Instant end,
+      String reason,
+      String disconnectMessage);
 
-  void unban(UUID playerUuid);
+  /** Returns the earliest remaining bedtime expiry, or Instant.MAX if there are none. */
+  Instant removeExpiredBedtimeBans(Instant now);
 
   boolean isPlayerOnline(UUID playerUuid);
 

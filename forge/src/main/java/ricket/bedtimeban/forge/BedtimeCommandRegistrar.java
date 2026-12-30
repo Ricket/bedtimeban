@@ -470,7 +470,7 @@ public final class BedtimeCommandRegistrar {
       }
 
       String targetName = targetDisplayName(source, uuid.get(), userInputTarget);
-      access.unban(uuid.get());
+      access.cancelBedtimeBan(repository.getScheduledBan(uuid.get()), targetName);
       if (repository.removeScheduledBan(uuid.get())) {
         source.sendSystemMessage(
             Component.literal(

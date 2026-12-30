@@ -3,3 +3,4 @@ plugins {
 }
 
 sourceSets.main.java.srcDir('src/1.21.1/java')
+sourceSets.main.java.srcDir('../common/src/legacy/java')

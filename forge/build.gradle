@@ -50,6 +50,9 @@ minecraft {
 }
 
 sourceSets.main.resources { srcDir 'src/generated/resources' }
+sourceSets.main.java.srcDir('../common/src/minecraft/java')
+sourceSets.main.java.srcDir('../common/src/legacy/java')
+sourceSets.main.resources.srcDir('../common/src/minecraft/resources')
 
 dependencies {
     implementation project(':core')
