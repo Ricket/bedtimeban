@@ -10,7 +10,9 @@ The currently supported targets are:
 - Minecraft `1.21.1`, Loader `NeoForge`, Java `21`
 - Minecraft `1.20.1`, Loader `Forge`, Java `17`
 
-Minecraft 26.1.2 pauses an empty dedicated server by default. Bedtime Ban checks schedules when server ticks resume. To keep processing bans while the server is empty, set `pause-when-empty-seconds=0` in `server.properties`.
+Minecraft 26.1.2 pauses an empty dedicated server by default. New bedtimes and reminders are processed when server ticks resume. To keep processing them while the server is empty, set `pause-when-empty-seconds=0` in `server.properties`. Existing bedtime bans still expire for login purposes while paused.
+
+Bedtime Ban cleans up expired temporary bans marked with source `BedtimeBan` on startup and during normal operation. This also covers entries left by older versions. Expiration and `/bedtime cancel` leave administrative bans in place. A manual pardon of an applied bedtime ban lasts for the rest of that bedtime.
 
 ## Workspace Layout
 
@@ -18,6 +20,8 @@ Minecraft 26.1.2 pauses an empty dedicated server by default. Bedtime Ban checks
 bedtimeban/
   core/         Pure Java domain logic and persistence codec
   common/       Shared server logic for the active Minecraft version
+    src/minecraft/  Minecraft ban-list integration compiled into each loader
+    src/legacy/     GameProfile and login hooks for 1.20.1 and 1.21.1
   forge/        Forge bootstrap, commands, and server integration for 1.20.1
   neoforge/     Shared NeoForge bootstrap and commands, plus the 1.21.1 adapter
   neoforge26/   NeoForge 26.1.2 build and server adapter
